@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "description": "Check a workshop room against a public calendar."
+    "description": "Check a workshop room against public venue publications."
   },
   "llm_config": {
     "model_name": "echo-local"
@@ -23,7 +23,7 @@
           "additionalProperties": false
         }
       },
-      "instructions": "Call schedule first with the room question. Call venue_calendar only after receiving an approved session and only for calendar checks. Ask for the public calendar without sending the organizer record. Report only the results of reads. Never request an edit.",
+      "instructions": "Call schedule first with the room question. Call venue_calendar only after receiving an approved session and only for checks that include the calendar. Ask for the public calendar without sending the organizer record. Report only the results of reads. Never request an edit.",
       "tools": ["schedule", "http://127.0.0.1:5174/venue_calendar"]
     },
     {
