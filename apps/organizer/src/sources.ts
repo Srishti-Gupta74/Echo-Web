@@ -1,7 +1,7 @@
 import { type Channel, calendarUrl, scoped, sites } from "../../publication";
 import { compareCalendar } from "./calendar";
 import { policySchema, type Reading, type Scope } from "./decision";
-import { comparePage } from "./page";
+
 import { type ApprovedSession, readApprovedSession } from "./session";
 import { CheckError, readJson, readText } from "./transport";
 
@@ -31,7 +31,9 @@ export async function collect(
       );
       const at = Date.now();
       const comparison =
-        channel === "page" ? comparePage(bytes, goal, calendar) : compareCalendar(bytes, goal);
+        channel === "page"
+          ? (await import("./page")).comparePage(bytes, goal, calendar)
+          : compareCalendar(bytes, goal);
       return { channel, url, at, comparison };
     } catch (error) {
       signal.throwIfAborted();

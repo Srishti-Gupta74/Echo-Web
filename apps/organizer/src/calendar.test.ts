@@ -69,7 +69,7 @@ it("keeps the calendar sequence and stamp independent of the organizer revision"
 it.each(["7\nSEQUENCE:8", "7x", "-1", "2147483648"])(
   "rejects invalid calendar sequence %s",
   (value) => {
-    expect(compareCalendar(file.replace("SEQUENCE:7", "SEQUENCE:" + value), goal).result).toBe(
+    expect(compareCalendar(file.replace("SEQUENCE:7", `SEQUENCE:${value}`), goal).result).toBe(
       "unknown",
     );
   },

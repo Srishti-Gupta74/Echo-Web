@@ -59,6 +59,9 @@ header {
   width: 1.625rem;
   color: var(--accent);
 }
+td a {
+  white-space: nowrap;
+}
 .bar a {
   padding: 1rem 0.25rem 0.85rem;
   color: inherit;
@@ -534,9 +537,6 @@ td small {
   display: block;
   font-size: 1rem;
   margin-top: 0.5rem;
-}
-td a {
-  white-space: nowrap;
 }
 .status[data-result="pending"] {
   color: #835000;
