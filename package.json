@@ -19,7 +19,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "npm run build && playwright test",
-    "check": "npm run lint && npm run typecheck && npm test && npm run test:browser",
+    "test:storage": "npm run build && node tests/restart.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:storage && playwright test",
     "dev:organizer": "node scripts/serve.mjs organizer",
     "dev:venue": "node scripts/serve.mjs venue"
   },

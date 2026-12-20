@@ -11,6 +11,7 @@ interface Bindings {
     };
   };
   ASSETS: { fetch: (request: Request) => Promise<Response> };
+  READS: { limit: (input: { key: string }) => Promise<{ success: boolean }> };
   WRITES: { limit: (input: { key: string }) => Promise<{ success: boolean }> };
 }
 const origin = sites.organizer;
@@ -89,10 +90,10 @@ function store(env: Bindings, id: string) {
 async function control(req: Request, env: Bindings, site: Site, url: URL) {
   const path = url.pathname;
   if (req.method !== "POST" || req.headers.get("origin") !== origin) throw new Problem(403);
-  if (
-    !(await env.WRITES.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success
-  )
-    throw new Problem(429);
+  const ip = req.headers.get("cf-connecting-ip") ?? "local";
+  const query = path === "/manage/start" || path === "/editor/status";
+  const limiter = query || path === "/manage/access" ? env.READS : env.WRITES;
+  if (!(await limiter.limit({ key: ip })).success) throw new Problem(429);
   let body = await json(req);
   const start = path === "/manage/start";
   let issue = "";
@@ -103,6 +104,7 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
       ?.match(/(?:^|; )echoOwner=([0-9a-f]{64})(?:;|$)/)?.[1];
     if (!owner) {
       if (!start) throw new Problem(403);
+      if (!(await env.WRITES.limit({ key: `new:${ip}` })).success) throw new Problem(429);
       owner = await fingerprint(crypto.randomUUID() + crypto.randomUUID());
       issue =
         "echoOwner=" +
@@ -119,7 +121,7 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   const id = await fingerprint(key);
   if (!start && url.searchParams.get("demo") !== id) throw new Problem(403);
   if (path === "/manage/access") return Response.json({ key });
-  const query = start || path === "/editor/status";
+
   if (!query) {
     const parsed = edit.safeParse(body);
     if (!parsed.success) throw new Problem(400);
@@ -162,6 +164,11 @@ export function service(site: Site, documents: Record<string, unknown> = {}) {
       const id = url.searchParams.get("demo");
       if (id !== null && (!demoId.safeParse(id).success || url.searchParams.size !== 1))
         throw new Problem(400);
+      if (
+        !(await env.READS.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" }))
+          .success
+      )
+        throw new Problem(429);
       return store(env, id ?? "sample").fetch(`https://state${path}`);
     }
     return env.ASSETS.fetch(req);

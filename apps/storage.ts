@@ -81,7 +81,11 @@ export class Ledger {
       return { page: this.latest("page"), calendar: this.latest("calendar"), rooms };
     const [current, prior] = this.recent("approval");
     if (!current) throw new Problem(503);
+    const { title, uid, startUtc, endUtc } = this.profile.workshop;
+    const { venue, network, calendar, action, reader } = this.profile.publisher;
     return {
+      session: { title, uid, startUtc, endUtc },
+      target: { venue, network, calendar, action, reader },
       room: current.room,
       revision: current.version,
       updated: current.published,

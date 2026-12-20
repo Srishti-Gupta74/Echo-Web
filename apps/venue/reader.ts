@@ -30,6 +30,7 @@ async function showEvent() {
   const status = find("#loading");
   if (raw !== null && !demo) {
     status.textContent = "This event link is invalid.";
+    find("nav").hidden = true;
     find("#calendar").hidden = true;
     return;
   }
@@ -54,6 +55,7 @@ async function showEvent() {
     find("article").hidden = false;
     find("#visit").hidden = false;
   } catch {
+    find('a[href="#visit"]').hidden = true;
     status.textContent =
       "The event page is temporarily unavailable. The calendar is published independently.";
   }

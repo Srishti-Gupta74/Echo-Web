@@ -8,6 +8,7 @@ async function session(client: APIRequestContext) {
   const owner = approval.parse(await start.json());
   const path = (url: string) => scoped(url, owner.id);
   const response = await client.post(path("/manage/access"), { headers, data: {} });
+  expect(response.status()).toBe(200);
   const venueHeaders = { ...headers, Authorization: `Bearer ${(await response.json()).key}` };
   return {
     owner,

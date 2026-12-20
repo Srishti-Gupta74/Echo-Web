@@ -37,6 +37,19 @@ export const venueState = z.strictObject({
 });
 export type VenueState = z.infer<typeof venueState>;
 export const approval = z.strictObject({
+  session: z.strictObject({
+    title: z.string().min(1),
+    uid: z.string().min(1),
+    startUtc: stamp,
+    endUtc: stamp,
+  }),
+  target: z.strictObject({
+    venue: z.literal(sites.venue),
+    network: z.literal(sites.network),
+    calendar: z.literal(sites.calendar),
+    action: z.literal(sites.action),
+    reader: z.literal(sites.reader),
+  }),
   revision: version,
   room: assignment,
   previous: assignment.nullable(),

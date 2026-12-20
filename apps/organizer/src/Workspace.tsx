@@ -9,7 +9,6 @@ import { timestamp } from "./publishing";
 import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
-import workshop from "./workshop.json";
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -281,7 +280,7 @@ function SessionView({
   onSave: (next: Approval, message: string) => void;
 }) {
   const session: ApprovedSession = {
-    ...workshop,
+    ...owner.session,
     status: "approved",
     revision: owner.revision,
     room: owner.room,

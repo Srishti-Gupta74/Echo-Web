@@ -23,6 +23,7 @@
     }
   ],
   "ratelimits": [
+    { "name": "READS", "namespace_id": "4", "simple": { "limit": 600, "period": 60 } },
     {
       "name": "WRITES",
       "namespace_id": "2",

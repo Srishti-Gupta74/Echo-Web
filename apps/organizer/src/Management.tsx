@@ -3,9 +3,7 @@ import {
   type Approval,
   type Channel,
   calendarUrl,
-  event,
   scoped,
-  sites,
   type VenueState,
 } from "../../publication";
 import css from "./Management.module.css";
@@ -105,7 +103,7 @@ export function RoomChange({ owner, onSave }: Owner) {
           close={close}
         >
           <p>
-            {event.title} · Revision {owner.revision}
+            {owner.session.title} · Revision {owner.revision}
           </p>
           {review ? (
             <>
@@ -306,14 +304,14 @@ export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () =
   }
   return (
     <section className={css.panel}>
-      <p>{event.title} &nbsp; / &nbsp; Demo roles</p>
+      <p>{owner.session.title} &nbsp; / &nbsp; Demo roles</p>
       <h1>{venue ? "Venue editor" : "Publishers"}</h1>
       <p>
         Organizer approval &nbsp; <strong>{owner.room}</strong> · Revision {owner.revision}
       </p>
       <h2>Public visitor</h2>
       <div className={css.links}>
-        <a href={scoped(`${sites.venue}/`, owner.id)} target="_blank" rel="noreferrer">
+        <a href={scoped(`${owner.target.venue}/`, owner.id)} target="_blank" rel="noreferrer">
           Open venue page ↗
         </a>
         <a href={calendarUrl(owner.id)} download>
@@ -325,8 +323,8 @@ export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () =
         <>
           <h2>Venue editor</h2>
           <p>
-            Connect to {sites.venue} to view and release this demo’s publications. This sends
-            the demo ID and editor access for this session only.
+            Connect to {owner.target.venue} to view and release this demo’s publications. This
+            sends the demo ID and editor access for this session only.
           </p>
           <button type="button" disabled={busy} className={styles.primary} onClick={connect}>
             {busy ? "Connecting…" : "Open venue editor"}
