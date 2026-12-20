@@ -74,6 +74,11 @@ export function comparePage(html: string, goal: ApprovedSession, calendar: strin
       if (!children.includes(node) || node.tagName !== tag || !visible(node)) throw new Error();
       return node;
     };
+    if (
+      content(field("title", "h1")) !== goal.title ||
+      children.some((e) => ["script", "object", "embed", "canvas"].includes(e.tagName))
+    )
+      return invalid;
     const links = all.filter(
       (e) => e.tagName === "a" && attribute(e, "download") !== undefined,
     );
@@ -90,6 +95,9 @@ export function comparePage(html: string, goal: ApprovedSession, calendar: strin
       end.parentNode !== time ||
       time.childNodes.length !== 4 ||
       time.childNodes[0] !== start ||
+      !time.childNodes[1] ||
+      !("value" in time.childNodes[1]) ||
+      time.childNodes[1].value !== " – " ||
       time.childNodes[2] !== end ||
       !time.childNodes[3] ||
       !("value" in time.childNodes[3]) ||
@@ -110,6 +118,23 @@ export function comparePage(html: string, goal: ApprovedSession, calendar: strin
         reason: "The page does not confirm the workshop’s UTC interval.",
       };
     const slot = field("room", "strong");
+    const panel = slot.parentNode;
+    if (!panel || !("tagName" in panel) || panel.tagName !== "div") return invalid;
+    const fields = panel.childNodes.filter(
+      (child) => !("value" in child) || child.value.trim(),
+    );
+    const heading = fields[0];
+    if (
+      fields.length !== 4 ||
+      !heading ||
+      !("tagName" in heading) ||
+      !visible(heading) ||
+      content(heading) !== "Workshop room" ||
+      fields[1] !== slot ||
+      fields[2] !== field("date", "p") ||
+      fields[3] !== time
+    )
+      return invalid;
     if (
       attribute(slot, "class") !== undefined ||
       all.some(
@@ -121,10 +146,10 @@ export function comparePage(html: string, goal: ApprovedSession, calendar: strin
     )
       return invalid;
     const room = content(slot);
-    const version = z.coerce
-      .number()
-      .int()
-      .positive()
+    const version = z
+      .string()
+      .regex(/^[1-9]\d{0,9}$/)
+      .transform(Number)
       .parse(attribute(article, "data-edition"));
     const published = z.iso.datetime().parse(attribute(article, "data-published"));
     return {

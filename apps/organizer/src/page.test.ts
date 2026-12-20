@@ -5,10 +5,10 @@ import { comparePage } from "./page";
 const goal = { ...event, status: "approved" as const };
 const href = calendarUrl();
 const html = `<!doctype html><html lang="en"><body><article data-session-uid="${goal.uid}" data-edition="4" data-published="2026-12-20T12:00:00Z">
-<a download href="${href}">Download</a>
-<section aria-label="Workshop details"><strong id="room">B-204</strong></section>
+<h1 id="title">${goal.title}</h1><a download href="${href}">Download</a>
+<section aria-label="Workshop details"><div><p>Workshop room</p><strong id="room">B-204</strong>
 <p id="date">Friday, 8 January 2027</p>
-<p id="time"><time id="start" datetime="${goal.startUtc}">09:00</time> – <time id="end" datetime="${goal.endUtc}">10:00</time> UTC</p>
+<p id="time"><time id="start" datetime="${goal.startUtc}">09:00</time> – <time id="end" datetime="${goal.endUtc}">10:00</time> UTC</p></div></section>
 </article></body></html>`;
 it("reads ordinary text without loading scripts or resources", () => {
   const request = vi.fn();
@@ -28,6 +28,13 @@ it("reads ordinary text without loading scripts or resources", () => {
   }
 });
 it.each([
+  ["</strong>", "</strong> A-101"],
+  ["</strong>", "</strong><span>Other room</span>"],
+  [goal.title, "Other Session"],
+  [" – ", " or "],
+  ['data-edition="4"', 'data-edition="4e1"'],
+  ["Workshop room", "Former room"],
+
   ['id="room"', 'id="room" aria-label="A-101"'],
   ['id="room"', 'hidden id="room"'],
   ["<article ", '<article style="display:none" '],
