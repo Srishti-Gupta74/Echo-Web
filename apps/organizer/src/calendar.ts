@@ -1,7 +1,10 @@
 import ICAL from "ical.js";
 import { type ApprovedSession, label } from "./session";
 
-type EventFields = Pick<ApprovedSession, "uid" | "startUtc" | "endUtc" | "room">;
+export type EventFields = Pick<ApprovedSession, "uid" | "startUtc" | "endUtc" | "room"> & {
+  version: number;
+  published: string;
+};
 export type Comparison =
   { result: "matches" | "differs"; event: EventFields } | { result: "unknown"; reason: string };
 
@@ -48,6 +51,8 @@ function supportedEnvelope(bytes: string) {
       continue;
     }
     if (!/^[\w-]+[:;]/.test(line) || /^(BEGIN|END)[:;]/i.test(line)) return false;
+    if (/^SEQUENCE[:;]/i.test(line) && (!inEvent || !/^SEQUENCE:\d{1,10}$/i.test(line)))
+      return false;
     if (/^(DTSTAMP|DTSTART|DTEND)[:;]/i.test(line)) {
       const parts =
         /^(?:DTSTAMP|DTSTART|DTEND)(?:;VALUE=DATE-TIME)?:(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/i.exec(
@@ -86,7 +91,19 @@ export function compareCalendar(bytes: string, goal: ApprovedSession): Compariso
       };
     }
     const event = candidates[0];
-    if (!event || !instant(event, "dtstamp") || event.hasProperty("duration")) return invalid;
+    if (!event || event.hasProperty("duration")) return invalid;
+    const published = instant(event, "dtstamp");
+    const sequences = event.getAllProperties("sequence");
+    const version = sequences.length ? sequences[0]?.getFirstValue() : 0;
+    if (
+      !published ||
+      sequences.length > 1 ||
+      typeof version !== "number" ||
+      !Number.isInteger(version) ||
+      version < 0 ||
+      version > 2147483647
+    )
+      return invalid;
     if (
       ["rrule", "rdate", "exdate", "exrule", "recurrence-id"].some((name) =>
         event.hasProperty(name),
@@ -110,7 +127,7 @@ export function compareCalendar(bytes: string, goal: ApprovedSession): Compariso
       return { result: "unknown", reason: "The workshop needs one unambiguous location." };
     return {
       result: room === goal.room ? "matches" : "differs",
-      event: { uid: goal.uid, startUtc, endUtc, room },
+      event: { uid: goal.uid, startUtc, endUtc, room, version, published },
     };
   } catch {
     return invalid;

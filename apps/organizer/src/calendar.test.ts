@@ -56,3 +56,21 @@ it.each([
 ])("withholds comparison for unsupported evidence %#", (sample) => {
   expect(compareCalendar(sample, goal).result).toBe("unknown");
 });
+
+it("keeps the calendar sequence and stamp independent of the organizer revision", () => {
+  expect(compareCalendar(file, goal)).toMatchObject({
+    event: { version: 7, published: "2026-12-20T08:30:00Z" },
+  });
+  expect(compareCalendar(file.replace("SEQUENCE:7\n", ""), goal)).toMatchObject({
+    event: { version: 0 },
+  });
+});
+
+it.each(["7\nSEQUENCE:8", "7x", "-1", "2147483648"])(
+  "rejects invalid calendar sequence %s",
+  (value) => {
+    expect(compareCalendar(file.replace("SEQUENCE:7", "SEQUENCE:" + value), goal).result).toBe(
+      "unknown",
+    );
+  },
+);
