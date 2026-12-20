@@ -11,21 +11,25 @@
   },
   "scripts": {
     "runtime": "node scripts/runtime.mjs",
-    "build:reader": "npm run runtime && vite build apps/venue",
-    "dev": "npm run build:reader && npm run dev -w @echo/organizer",
+    "build:reader": "npm run runtime && vite build apps/venue --config apps/venue/vite.config.ts",
+    "dev": "npm run build && node scripts/serve.mjs",
     "build": "npm run build:reader && npm run build -w @echo/organizer",
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "playwright test",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:browser"
+    "test:browser": "npm run build && playwright test",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:browser",
+    "dev:organizer": "node scripts/serve.mjs organizer",
+    "dev:venue": "node scripts/serve.mjs venue"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@playwright/test": "1.66.1",
     "@types/node": "24",
     "typescript": "7.1.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.176.0"
   }
 }

@@ -1,4 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 
 const turn = z.object({
@@ -52,42 +51,4 @@ export function interpret(input: unknown) {
       },
     ],
   };
-}
-
-export async function router(request: IncomingMessage, response: ServerResponse) {
-  if (
-    request.method !== "POST" ||
-    request.headers.authorization ||
-    !request.headers["content-type"]?.startsWith("application/json")
-  ) {
-    response.writeHead(400).end();
-    return;
-  }
-  try {
-    const chunks: Buffer[] = [];
-    let length = 0;
-    for await (const part of request) {
-      length += part.length;
-      if (length > 65536) throw new Error("Oversize request");
-      chunks.push(part);
-    }
-    const message = interpret(JSON.parse(Buffer.concat(chunks).toString()));
-    response
-      .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
-      .end(
-        JSON.stringify({
-          object: "chat.completion",
-          model: "echo-local",
-          choices: [
-            {
-              index: 0,
-              message,
-              finish_reason: "tool_calls" in message ? "tool_calls" : "stop",
-            },
-          ],
-        }),
-      );
-  } catch {
-    response.writeHead(400).end();
-  }
 }

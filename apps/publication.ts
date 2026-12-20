@@ -1,0 +1,66 @@
+import { z } from "zod";
+import workshop from "./organizer/src/workshop.json" with { type: "json" };
+
+export const sites = {
+  organizer: "http://127.0.0.1:5173",
+  venue: "http://127.0.0.1:5174",
+  network: "venue_calendar",
+  reader: "calendar_reader",
+  action: "read_calendar",
+  calendar: "/workshop.ics",
+} as const;
+export const event = {
+  name: "Northbridge Computing Forum",
+  venue: "Northbridge University · Engineering Centre",
+  description:
+    "A practical workshop on replication, consensus and designing services that recover from failure. Bring a laptop for the small-group exercises.",
+  ...workshop,
+};
+export const rooms = ["A-101", "B-204", "C-301", "D-402", "E-105"];
+export const demoId = z.string().regex(/^[0-9a-f]{64}$/);
+export const channel = z.enum(["page", "calendar"]);
+export type Channel = z.infer<typeof channel>;
+const assignment = z.string().min(1).max(40);
+const version = z.int().positive();
+const stamp = z.iso.datetime();
+export const edition = z.strictObject({
+  version,
+  room: assignment,
+  available: z.boolean(),
+  published: stamp,
+});
+export type Edition = z.infer<typeof edition>;
+export const venueState = z.strictObject({
+  page: edition,
+  calendar: edition,
+  rooms: z.array(assignment),
+});
+export type VenueState = z.infer<typeof venueState>;
+export const approval = z.strictObject({
+  revision: version,
+  room: assignment,
+  previous: assignment.nullable(),
+  updated: stamp,
+  rooms: z.array(assignment),
+  id: demoId,
+});
+export type Approval = z.infer<typeof approval>;
+export const edit = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("approve"), revision: version, room: assignment }),
+  z.strictObject({
+    operation: z.literal("release"),
+    channel,
+    version,
+    room: assignment,
+    available: z.boolean(),
+  }),
+  z.strictObject({ operation: z.literal("reset"), page: version, calendar: version }),
+  z.strictObject({ operation: z.literal("restore"), revision: version }),
+]);
+export type Edit = z.infer<typeof edit>;
+export function scoped(path: string, id?: string) {
+  return id ? `${path}?demo=${demoId.parse(id)}` : path;
+}
+export function calendarUrl(id?: string) {
+  return sites.venue + scoped(sites.calendar, id);
+}

@@ -1,0 +1,187 @@
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import { interpret } from "./interpreter";
+import { demoId, edit, event, sites } from "./publication";
+import { Ledger, Problem } from "./storage";
+
+type Site = "organizer" | "venue";
+interface Bindings {
+  STORE: {
+    getByName: (id: string) => {
+      fetch: (url: string, init?: RequestInit) => Promise<Response>;
+    };
+  };
+  ASSETS: { fetch: (request: Request) => Promise<Response> };
+  WRITES: { limit: (input: { key: string }) => Promise<{ success: boolean }> };
+}
+const origin = sites.organizer;
+async function fingerprint(text: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+export function fail(error: unknown) {
+  return new Response(null, { status: error instanceof Problem ? error.status : 503 });
+}
+async function json(req: Request, max = 2048) {
+  if (req.headers.get("content-type")?.split(";")[0] !== "application/json" || !req.body)
+    throw new Problem(400);
+  const reader = req.body.getReader();
+  let bytes = 0;
+  const decoder = new TextDecoder();
+  let value = "";
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    bytes += next.value.length;
+    if (bytes > max) {
+      await reader.cancel();
+      throw new Problem(413);
+    }
+    value += decoder.decode(next.value, { stream: true });
+  }
+  try {
+    return JSON.parse(value + decoder.decode()) as unknown;
+  } catch {
+    throw new Problem(400);
+  }
+}
+async function local(req: Request) {
+  if (req.method !== "POST" || req.headers.has("authorization")) throw new Problem(400);
+  const input = await json(req, 65536);
+  try {
+    const message = interpret(input);
+    return Response.json({
+      object: "chat.completion",
+      model: "echo-local",
+      choices: [
+        { index: 0, message, finish_reason: "tool_calls" in message ? "tool_calls" : "stop" },
+      ],
+    });
+  } catch {
+    throw new Problem(400);
+  }
+}
+
+export abstract class Publisher {
+  protected ledger: Ledger;
+  constructor(state: DurableObjectState, site: Site) {
+    this.ledger = new Ledger(state, site);
+  }
+  abstract read(path: string): Response;
+  async fetch(req: Request) {
+    try {
+      const path = new URL(req.url).pathname;
+      if (path !== "/control") return this.read(path);
+      if (req.method === "GET") return Response.json(this.ledger.current());
+      const change = edit.safeParse(await req.json());
+      if (!change.success) throw new Problem(400);
+      return Response.json(this.ledger.commit(change.data));
+    } catch (error) {
+      return fail(error);
+    }
+  }
+}
+
+function store(env: Bindings, id: string) {
+  return env.STORE.getByName(`${event.uid}:${id}`);
+}
+async function control(req: Request, env: Bindings, site: Site, url: URL) {
+  const path = url.pathname;
+  if (req.method !== "POST" || req.headers.get("origin") !== origin) throw new Problem(403);
+  if (
+    !(await env.WRITES.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success
+  )
+    throw new Problem(429);
+  let body = await json(req);
+  const start = path === "/manage/start";
+  let issue = "";
+  let key: string;
+  if (site === "organizer") {
+    let owner = req.headers
+      .get("cookie")
+      ?.match(/(?:^|; )echoOwner=([0-9a-f]{64})(?:;|$)/)?.[1];
+    if (!owner) {
+      if (!start) throw new Problem(403);
+      owner = await fingerprint(crypto.randomUUID() + crypto.randomUUID());
+      issue =
+        "echoOwner=" +
+        owner +
+        "; HttpOnly; Path=/manage; SameSite=Strict; Max-Age=604800" +
+        (url.protocol === "https:" ? "; Secure" : "");
+    }
+    key = await fingerprint(`venue:${owner}`);
+  } else {
+    key = req.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1] ?? "";
+    if (!key) throw new Problem(403);
+  }
+  // The public identifier proves neither editing capability.
+  const id = await fingerprint(key);
+  if (!start && url.searchParams.get("demo") !== id) throw new Problem(403);
+  if (path === "/manage/access") return Response.json({ key });
+  const query = start || path === "/editor/status";
+  if (!query) {
+    const parsed = edit.safeParse(body);
+    if (!parsed.success) throw new Problem(400);
+    body = parsed.data;
+  }
+  const response = await store(env, id).fetch(
+    "https://state/control",
+    query ? {} : { method: "POST", body: JSON.stringify(body) },
+  );
+  if (site === "venue" || !response.ok) return response;
+  const state = (await response.json()) as object;
+  return Response.json({ ...state, id }, { headers: issue ? { "Set-Cookie": issue } : {} });
+}
+
+export function service(site: Site, documents: Record<string, unknown> = {}) {
+  const commands =
+    site === "organizer"
+      ? ["/manage/start", "/manage/save", "/manage/access"]
+      : ["/editor/status", "/editor/release"];
+  const resources =
+    site === "organizer" ? ["/session.json"] : ["/publication.json", sites.calendar];
+  async function route(req: Request, env: Bindings, url: URL) {
+    const path = url.pathname;
+    if (url.origin !== sites[site]) throw new Problem(403);
+    if (commands.includes(path)) {
+      if (req.method === "OPTIONS" && req.headers.get("origin") === origin)
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type",
+          },
+        });
+      return control(req, env, site, url);
+    }
+    if (path === "/api/v1/chat/completions") return local(req);
+    if (!["GET", "HEAD"].includes(req.method)) throw new Problem(405);
+    if (Object.hasOwn(documents, path)) return Response.json(documents[path]);
+    if (resources.includes(path)) {
+      const id = url.searchParams.get("demo");
+      if (id !== null && (!demoId.safeParse(id).success || url.searchParams.size !== 1))
+        throw new Problem(400);
+      return store(env, id ?? "sample").fetch(`https://state${path}`);
+    }
+    return env.ASSETS.fetch(req);
+  }
+  return {
+    async fetch(req: Request, env: Bindings) {
+      const url = new URL(req.url);
+      const result = await route(req, env, url).catch(fail);
+      const response = new Response(req.method === "HEAD" ? null : result.body, result);
+      const headers = response.headers;
+      headers.set("Cache-Control", "no-store");
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("Referrer-Policy", "no-referrer");
+      headers.set("X-Frame-Options", "DENY");
+      if (commands.includes(url.pathname)) {
+        if (req.headers.get("origin") === origin)
+          headers.set("Access-Control-Allow-Origin", origin);
+      } else if (req.method === "GET" || req.method === "HEAD")
+        headers.set("Access-Control-Allow-Origin", "*");
+      return response;
+    },
+  };
+}

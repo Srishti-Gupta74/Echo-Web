@@ -5,7 +5,7 @@ import { readApprovedSession } from "./session";
 import workshop from "./workshop.json";
 
 const file = readFileSync(
-  new URL("../../venue/workshop.ics", import.meta.url),
+  new URL("../../../tests/workshop.ics", import.meta.url),
   "utf8",
 ).replaceAll("\r\n", "\n");
 const goal = readApprovedSession(workshop);

@@ -7,9 +7,17 @@
       "!!**/coverage",
       "!!**/playwright-report",
       "!!apps/organizer/public/runtime",
-      "!!package-lock.json"
+      "!!package-lock.json",
+      "!!**/.wrangler"
     ]
   },
-  "formatter": { "indentStyle": "space", "lineWidth": 96 },
-  "css": { "parser": { "cssModules": true } }
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 96
+  },
+  "css": {
+    "parser": {
+      "cssModules": true
+    }
+  }
 }
