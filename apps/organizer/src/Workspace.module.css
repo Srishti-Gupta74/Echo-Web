@@ -275,7 +275,7 @@ dt {
 }
 .controls,
 .actions,
-.command form,
+.command > form,
 .mode {
   display: flex;
   align-items: center;
@@ -369,25 +369,25 @@ button:hover {
   color: var(--muted);
   margin-bottom: 0.5rem;
 }
-.command form {
+.command > form {
   border: 1px solid var(--rule);
   background: white;
   border-radius: 0.45rem;
   padding: 0.4rem 0.65rem 0.4rem 1.2rem;
   font-size: 1.2rem;
 }
-.command input {
+.command > :where(form) input {
   flex: 1;
   min-width: 0;
   border: 0;
   border-left: 1px solid var(--rule);
   padding: 0.35rem 1rem;
 }
-.command :where(form) span {
+.command > :where(form) span {
   color: var(--accent);
   font-weight: bold;
 }
-.command button {
+.command > :where(form) button {
   font-size: 1.5rem;
   padding: 0.25rem 0.65rem;
 }
@@ -418,15 +418,15 @@ dialog p {
   main {
     min-height: calc(100dvh - 6rem);
   }
-  .command form {
+  .command > form {
     gap: 0.5rem;
     padding-left: 0.6rem;
     font-size: 1rem;
   }
-  .command input {
+  .command > :where(form) input {
     padding: 0.3rem 0.45rem;
   }
-  .command :where(form) span {
+  .command > :where(form) span {
     display: none;
   }
   .room span {
@@ -440,4 +440,41 @@ dialog p {
   td code {
     font-size: 1.2em;
   }
+}
+.settings {
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  color: var(--accent);
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+  min-height: 2.25rem;
+  padding: 0.3rem;
+}
+.mode dialog {
+  color: #101318;
+  font-size: 1rem;
+}
+.settingsForm,
+.settingsForm label {
+  display: grid;
+  gap: 0.5rem;
+}
+.settingsForm input {
+  min-width: 0;
+  padding: 0.6rem;
+  border-radius: 0.35rem;
+  border: 1px solid #75808a;
+}
+.settingsForm .actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.settingsForm button {
+  font-size: 1rem;
+  padding: 0.5rem 0.8rem;
+}
+.settingsForm [role="alert"] {
+  color: #913509;
 }

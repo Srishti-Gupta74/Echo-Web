@@ -4,6 +4,7 @@ const baseURL = "http://127.0.0.1:5173";
 
 export default defineConfig({
   testDir: "./tests",
+  workers: 3,
   testMatch: "**/*.e2e.ts",
   use: { baseURL, channel: "chrome" },
   webServer: { command: "npm run dev", url: baseURL },

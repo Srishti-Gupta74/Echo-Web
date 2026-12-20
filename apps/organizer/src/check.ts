@@ -1,6 +1,7 @@
 import { type Comparison, compareCalendar } from "./calendar";
 import { modelClient } from "./model";
 import { loadNetwork, peer, source } from "./networks";
+import type { Provider } from "./provider";
 import { createRunner } from "./runtime";
 import { type ApprovedSession, readApprovedSession } from "./session";
 import { CheckError, readJson, readText } from "./transport";
@@ -28,6 +29,7 @@ export async function checkRoom(
   question: string,
   ask: Ask,
   cancel: AbortSignal,
+  visitor: Provider | null = null,
 ): Promise<Outcome> {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(60000)]);
   const agents: string[] = [];
@@ -55,7 +57,7 @@ export async function checkRoom(
     const run = await createRunner({
       signal,
       agents,
-      client: modelClient(router.base_url, router.model, signal),
+      client: modelClient(router.base_url, router.model, signal, visitor),
       consent: async () => {
         guard();
         if (!goal || decision !== undefined)

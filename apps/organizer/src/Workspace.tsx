@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { checkRoom, type Outcome } from "./check";
 import { source, venue } from "./networks";
+import type { Provider } from "./provider";
+import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
 
@@ -212,6 +214,7 @@ function Consent({ prompt }: { prompt: Prompt }) {
 }
 
 function SessionView({ session }: { session: ApprovedSession }) {
+  const [visitor, setVisitor] = useState<Provider | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -246,6 +249,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
           setPrompt({ goal, answer });
         }),
       controller.signal,
+      visitor,
     );
     if (!controller.signal.aborted) setState(result);
   }
@@ -285,7 +289,14 @@ function SessionView({ session }: { session: ApprovedSession }) {
       )}
       <Evidence session={goal} observation={observation} />
       <div className={styles.command}>
-        <div className={styles.mode}>Local interpreter · Scripted, no key</div>
+        <Settings
+          current={visitor}
+          select={(value) => {
+            active.current?.abort();
+            setVisitor(value);
+            setState({ kind: "idle" });
+          }}
+        />
         <form
           onSubmit={(event) => {
             event.preventDefault();

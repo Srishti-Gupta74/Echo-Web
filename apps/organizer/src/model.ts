@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Provider } from "./provider";
 import { CheckError, readJson } from "./transport";
 
 const call = z.object({
@@ -18,17 +19,44 @@ const completion = z.object({
 });
 export type ModelTurn = { messages: unknown[]; tools: { function: { name: string } }[] };
 
-export function modelClient(base: string, model: string, signal: AbortSignal) {
+export function modelClient(
+  base: string,
+  model: string,
+  signal: AbortSignal,
+  visitor: Provider | null = null,
+) {
   let remaining = 10;
   return {
     async chat({ messages, tools }: ModelTurn) {
       if (--remaining < 0) throw new CheckError("The check reached its step limit.");
-      const data = await readJson(`${base}/chat/completions`, signal, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages, tools, stream: false }),
+      const headers = new Headers({ "Content-Type": "application/json" });
+      const body = JSON.stringify({
+        model: visitor?.model ?? model,
+        messages,
+        tools,
+        stream: false,
       });
-      const message = completion.parse(data).choices[0].message;
+      if (visitor) {
+        if (body.includes(visitor.key))
+          throw new CheckError("Sensitive data was withheld from the model context.");
+        headers.set("Authorization", `Bearer ${visitor.key}`);
+      }
+      const message = await readJson(`${visitor?.base ?? base}/chat/completions`, signal, {
+        method: "POST",
+        headers,
+        body,
+      })
+        .then((data) => {
+          if (visitor && JSON.stringify(data).includes(visitor.key)) throw new Error();
+          return completion.parse(data).choices[0].message;
+        })
+        .catch(() => {
+          throw new CheckError(
+            visitor
+              ? "The selected model did not return a usable response. Check its settings."
+              : "The local interpreter could not complete this request.",
+          );
+        });
       for (const item of message.tool_calls ?? []) {
         const { name, arguments: args } = item.function;
         if (!tools.some((tool) => tool.function.name === name))
