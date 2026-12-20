@@ -136,7 +136,11 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   return Response.json({ ...state, id }, { headers: issue ? { "Set-Cookie": issue } : {} });
 }
 
-export function service(site: Site, documents: Record<string, unknown> = {}) {
+export function service(
+  site: Site,
+  documents: Record<string, unknown> = {},
+  render?: (shell: Response, publication: Response, id?: string) => Promise<Response>,
+) {
   const commands =
     site === "organizer"
       ? ["/manage/start", "/manage/save", "/manage/access"]
@@ -160,16 +164,31 @@ export function service(site: Site, documents: Record<string, unknown> = {}) {
     if (path === "/api/v1/chat/completions") return local(req);
     if (!["GET", "HEAD"].includes(req.method)) throw new Problem(405);
     if (Object.hasOwn(documents, path)) return Response.json(documents[path]);
-    if (resources.includes(path)) {
+    const page = path === "/" && render;
+    if (page || resources.includes(path)) {
       const id = url.searchParams.get("demo");
-      if (id !== null && (!demoId.safeParse(id).success || url.searchParams.size !== 1))
+      if (id !== null && (!demoId.safeParse(id).success || url.searchParams.size !== 1)) {
+        if (page)
+          return page(
+            await env.ASSETS.fetch(new Request(url.origin)),
+            new Response(null, { status: 400 }),
+          );
         throw new Problem(400);
+      }
       if (
         !(await env.READS.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" }))
           .success
       )
         throw new Problem(429);
-      return store(env, id ?? "sample").fetch(`https://state${path}`);
+      const record = store(env, id ?? "sample");
+      if (page) {
+        const [shell, publication] = await Promise.all([
+          env.ASSETS.fetch(new Request(url.origin)),
+          record.fetch("https://state/publication.json").catch(fail),
+        ]);
+        return page(shell, publication, id ?? undefined);
+      }
+      return record.fetch(`https://state${path}`);
     }
     return env.ASSETS.fetch(req);
   }

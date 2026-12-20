@@ -2,6 +2,7 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Publisher, service } from "../http";
 import manifest from "./agent-manifest.json";
 import links from "./links.json";
+import { renderPage } from "./page";
 import { serialize } from "./serialize";
 import network from "./venue_calendar.json";
 
@@ -21,12 +22,25 @@ export class Venue extends Publisher {
           "Content-Disposition": 'attachment; filename="workshop.ics"',
         },
       });
-    const { title, name, venue, startUtc, endUtc, description } = workshop;
-    return Response.json({ title, name, venue, startUtc, endUtc, description, ...current });
+    const { uid, title, name, venue, startUtc, endUtc, description } = workshop;
+    return Response.json({
+      uid,
+      title,
+      name,
+      venue,
+      startUtc,
+      endUtc,
+      description,
+      ...current,
+    });
   }
 }
-export default service("venue", {
-  "/agent-manifest.json": manifest,
-  "/venue_calendar.json": network,
-  "/links.json": links,
-});
+export default service(
+  "venue",
+  {
+    "/agent-manifest.json": manifest,
+    "/venue_calendar.json": network,
+    "/links.json": links,
+  },
+  renderPage,
+);

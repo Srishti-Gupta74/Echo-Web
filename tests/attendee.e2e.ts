@@ -27,3 +27,26 @@ test("invalid demo identifiers cannot fall through to sample publications", asyn
   await expect(page.getByText("This event link is invalid.")).toBeVisible();
   await expect(page.getByRole("link", { name: /Download/ })).toHaveCount(0);
 });
+
+test("the ordinary HTML carries the workshop and download without scripts", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    const id = "b".repeat(64);
+    await page.goto(`${sites.venue}/?demo=${id}`);
+    await expect(page.locator("article")).toHaveAttribute(
+      "data-session-uid",
+      "workshop-42@festival.example",
+    );
+    await expect(page.locator("#room")).toBeVisible();
+    await expect(page.locator("#room")).toHaveText("B-204");
+    await expect(page.locator("#start")).toHaveAttribute("datetime", "2027-01-08T09:00:00Z");
+    await expect(page.locator("#file")).toHaveAttribute(
+      "href",
+      `${sites.venue + sites.calendar}?demo=${id}`,
+    );
+  } finally {
+    await page.close();
+  }
+});
