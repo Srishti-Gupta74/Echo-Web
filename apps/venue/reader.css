@@ -1,63 +1,245 @@
-body {
-  font:
-    1.1rem / 1.5 "Segoe UI",
-    Arial,
-    sans-serif;
-  color: #101318;
-  background: #f2f5f9;
-  margin: 0;
-}
-main {
-  max-width: 36rem;
-  padding: clamp(1rem, 5vw, 3rem);
-  margin: auto;
-}
-h1 {
-  letter-spacing: -0.04em;
-  line-height: 1.12;
-  margin: 0;
-}
 a {
-  color: #11564d;
-  text-underline-offset: 0.2em;
+  color: inherit;
+  text-underline-offset: 0.22em;
 }
-form {
-  display: grid;
-  gap: 0.7rem;
-  margin: 1.5rem 0 1rem;
-}
+
 button,
 input {
   font: inherit;
-  padding: 0.65rem;
-  border-radius: 0.35rem;
-  border: 1px solid #78828a;
-  min-width: 0;
+  border: 0;
+  border-radius: 0.2rem;
+  padding: 0.65rem 0.9rem;
 }
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #faf8f2;
+  color: #162d4a;
+  font:
+    1.1rem / 1.55 "Segoe UI",
+    Arial,
+    sans-serif;
+}
+.wrap {
+  width: min(69rem, 90%);
+  margin: auto;
+}
+header {
+  border-top: 5px solid #ab472e;
+  border-bottom: 1px solid #c1c5c4;
+}
+.bar,
+nav,
+.brand,
+.download,
+form .question {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.bar {
+  justify-content: space-between;
+  padding: 1.3rem 0;
+  flex-wrap: wrap;
+}
+.brand {
+  font:
+    bold 1.3rem / 1 Georgia,
+    serif;
+  text-decoration: none;
+  gap: 0.65rem;
+  letter-spacing: -0.04em;
+}
+nav {
+  gap: clamp(1rem, 4vw, 3rem);
+  font-weight: 600;
+  font-size: 1rem;
+}
+nav a {
+  text-decoration: none;
+}
+nav a:hover {
+  text-decoration: underline;
+}
+p,
+h1,
+h2 {
+  margin: 0;
+}
+main.wrap {
+  padding: 2.5rem 0 1rem;
+}
+.label {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  color: #983622;
+}
+article,
+.row {
+  display: grid;
+  gap: 6%;
+  grid-template-columns: 1.65fr 1fr;
+  padding: 2rem 0 3rem;
+}
+article {
+  align-items: center;
+}
+#forum {
+  font-weight: 600;
+}
+h1,
+h2 {
+  font:
+    normal clamp(2.6rem, 5.7vw, 4.7rem) / 1.03 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 0.65rem 0 1.25rem;
+}
+h2 {
+  font-size: 2rem;
+}
+#abstract {
+  font-size: 1.2rem;
+  max-width: 36rem;
+}
+.download,
 button {
   color: white;
-  cursor: pointer;
+  background: #a23b25;
+  text-decoration: none;
+  padding: 0.85rem 1.2rem;
   font-weight: 600;
-  background: #11564d;
+  justify-content: space-between;
+  cursor: pointer;
 }
-:focus-visible {
-  outline: 3px solid #11564d;
-  outline-offset: 3px;
+.download {
+  width: fit-content;
+  margin-top: 1.6rem;
+}
+.download span {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.download:hover,
+button:hover {
+  background: #832b18;
+}
+.ticket {
+  background: #16335c;
+  color: #fff;
+}
+.ticket svg {
+  width: 100%;
+  display: block;
+  margin-top: 1rem;
+  border-bottom: 1px solid #b2c6e0;
+}
+.ticket div {
+  padding: 1.6rem 2rem 2rem;
+}
+.ticket .label {
+  color: #ffca90;
+}
+.ticket strong {
+  display: block;
+  font:
+    normal 3.7rem / 1.15 Georgia,
+    serif;
+  margin: 0.3rem 0 0.8rem;
+}
+.row {
+  border-top: 1px solid #bec3c5;
+  grid-template-columns: 1fr 2fr;
+}
+.row div {
+  min-width: 0;
+}
+.row p {
+  margin: 0.4rem 0;
+}
+#file {
+  color: #963520;
+  font-weight: 600;
+}
+form {
+  margin: 1.2rem 0 0.5rem;
+}
+label {
+  font-weight: 600;
+}
+form .question {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+input {
+  min-width: 0;
+  flex: 1 1 14rem;
+  border: 1px solid #788695;
 }
 output {
   display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
-    1rem / 1.6 Consolas,
+    1rem / 1.45 Consolas,
     monospace;
 }
 output:not(:empty) {
-  background: white;
   padding: 1rem;
-  margin-bottom: 1rem;
-  border-left: 3px solid #11564d;
+  background: #fff;
+  margin: 1rem 0;
+  border-left: 3px solid #a23b25;
+}
+footer {
+  background: #16335c;
+  color: white;
+  padding: 1.6rem 0;
+  font-size: 0.9rem;
 }
 small {
-  color: #505963;
+  color: #445975;
+}
+:focus-visible {
+  outline: 3px solid #2967c3;
+  outline-offset: 4px;
+}
+[hidden] {
+  display: none;
+}
+#loading {
+  padding: 2rem 0;
+}
+@media (max-width: 740px) {
+  article,
+  .row {
+    grid-template-columns: 1fr;
+    gap: 1.6rem;
+    padding: 1.5rem 0;
+  }
+  .ticket svg {
+    max-height: 7rem;
+  }
+  .ticket div {
+    padding: 1.2rem 1.6rem;
+  }
+  h2 {
+    margin: 0;
+  }
+  .wrap {
+    width: 88%;
+  }
+  main.wrap {
+    padding: 1.6rem 0;
+  }
+  #abstract {
+    font-size: 1.05rem;
+  }
+  button {
+    flex: auto;
+  }
 }
