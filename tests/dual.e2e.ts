@@ -24,3 +24,79 @@ test("the live room question checks both outputs strictly after consent", async 
   await expect(page.getByRole("row", { name: /Venue page/ })).toContainText("Matches");
   await expect(page.getByRole("row", { name: /Calendar file/ })).toContainText("Differs");
 });
+
+test("a broken page cannot hide a stale download or start a subrequest", async ({ page }) => {
+  let contacted = false;
+  await page.route("**/pixel", (r) => {
+    contacted = true;
+    return r.abort();
+  });
+  await page.route(`${sites.venue}/?demo=*`, async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({
+      response,
+      body: (await response.text()).replace(
+        '<strong id="room">B-204</strong>',
+        '<strong id="room" hidden>B-204</strong>A-101<img src="/pixel">',
+      ),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check publications" }).click();
+  await page.getByText("Allow once").click();
+  await expect(page.getByRole("row", { name: /Venue page/ })).toContainText("Unknown");
+  await expect(page.getByRole("row", { name: /Calendar file/ })).toContainText("Differs");
+  await expect(page.getByRole("heading")).toHaveText("One differs. One is unverified.");
+  expect(contacted).toBe(false);
+});
+test("a stale source supersedes both readings even if both would match", async ({ page }) => {
+  let revision = 12;
+  await page.route("**/session.json*", async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...(await response.json()), revision: revision++ } });
+  });
+  await page.route("**/workshop.ics*", async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({
+      response,
+      body: (await response.text()).replace("LOCATION:A-101", "LOCATION:B-204"),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check publications" }).click();
+  await page.getByText("Allow once").click();
+  await expect(page.getByText("Superseded", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Matches", { exact: true })).toHaveCount(0);
+});
+test("a pending release requires another observed download after the deadline", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  const until = await page.evaluate(() => new Date(Date.now() + 12000).toISOString());
+  let files = 0;
+  await page.route(
+    "**/rooms.json*",
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), calendar: until } });
+    },
+    { times: 1 },
+  );
+  page.on("request", (r) => {
+    if (r.url().includes("workshop.ics")) files++;
+  });
+  await page.getByRole("button", { name: "Check publications" }).click();
+  await page.getByText("Allow once").click();
+  await expect(page.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Calendar file/ })).toContainText("A-101");
+  await page.clock.fastForward(13000);
+  await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
+  expect(files).toBe(1);
+  await page.getByText("Check again").click();
+  await page.getByText("Allow once").click();
+  await expect(page.getByText("Differs", { exact: true })).toBeVisible();
+  expect(files).toBe(2);
+  await page.clock.fastForward(31000);
+  await expect(page.getByText("Unknown", { exact: true })).toHaveCount(2);
+});
