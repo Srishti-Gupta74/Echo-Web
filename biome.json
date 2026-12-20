@@ -1,0 +1,14 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/test-results",
+      "!!**/coverage",
+      "!!**/playwright-report",
+      "!!package-lock.json"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 96 },
+  "css": { "parser": { "cssModules": true } }
+}
