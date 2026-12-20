@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "description": "Check a workshop room against a public calendar."
+  },
+  "llm_config": {
+    "model_name": "echo-local"
+  },
+  "max_steps": 4,
+  "tools": [
+    {
+      "name": "coordinator",
+      "function": {
+        "description": "Check the workshop room.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The request to handle."
+            }
+          },
+          "required": ["request"],
+          "additionalProperties": false
+        }
+      },
+      "instructions": "Call schedule first with the room question. Call venue_calendar only after receiving an approved session and only for calendar checks. Ask for the public calendar without sending the organizer record. Report only the results of reads. Never request an edit.",
+      "tools": ["schedule", "http://127.0.0.1:5174/venue_calendar"]
+    },
+    {
+      "name": "schedule",
+      "function": {
+        "description": "Resolve the approved workshop revision.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The request to handle."
+            }
+          },
+          "required": ["request"],
+          "additionalProperties": false
+        }
+      },
+      "instructions": "Call website_read_session with no arguments. Return the approved session unchanged, or report unavailable.",
+      "tools": ["website_read_session"]
+    },
+    {
+      "name": "website_read_session",
+      "toolbox": "website_read_session",
+      "function": {
+        "description": "Read the current approved workshop.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "tools": []
+    }
+  ]
+}

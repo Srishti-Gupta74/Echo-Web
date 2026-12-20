@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from "react";
+import { checkRoom, type Outcome } from "./check";
+import { source, venue } from "./networks";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
 
@@ -7,7 +10,47 @@ const dateTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-function CalendarRow({ room }: { room: string }) {
+type State = Outcome | { kind: "idle" | "loading" };
+type Observation = Extract<State, { kind: "observed" }>;
+
+function headline(state: State) {
+  switch (state.kind) {
+    case "idle":
+      return "The calendar hasn’t been checked.";
+    case "loading":
+      return "Checking the workshop room…";
+    case "declined":
+      return "The venue was not contacted.";
+    case "unknown":
+      return "The room couldn’t be verified.";
+    case "local":
+      return `The approved room is ${state.goal.room}.`;
+    case "observed": {
+      const value = state.comparison;
+      if (value.result === "unknown") return "The room couldn’t be verified.";
+      return value.result === "matches"
+        ? `The calendar matches ${value.event.room}.`
+        : `The calendar still lists ${value.event.room}.`;
+    }
+  }
+}
+
+function CalendarRow({ room, state }: { room: string; state: State }) {
+  const reading = state.kind === "observed" ? state.comparison : null;
+  const status =
+    reading?.result ??
+    (state.kind === "unknown"
+      ? "unknown"
+      : state.kind === "loading"
+        ? "checking"
+        : "unchecked");
+  const labels = {
+    matches: "Matches",
+    differs: "Differs",
+    unknown: "Unknown",
+    checking: "Checking",
+    unchecked: "Unchecked",
+  };
   return (
     <table aria-label="Calendar room comparison">
       <thead>
@@ -39,48 +82,243 @@ function CalendarRow({ room }: { room: string }) {
           <td data-label="Expected">
             <code>{room}</code>
           </td>
-          <td data-label="Observed">—</td>
-          <td data-label="Result">
-            <span className={styles.status}>Unchecked</span>
+
+          <td data-label="Observed">
+            {reading && reading.result !== "unknown" ? (
+              <code className={reading.result === "differs" ? styles.highlight : undefined}>
+                {reading.event.room}
+              </code>
+            ) : (
+              "—"
+            )}
           </td>
-          <td data-label="Source">—</td>
+          <td data-label="Result">
+            <span className={styles.status} data-result={status}>
+              {labels[status]}
+            </span>
+          </td>
+          <td data-label="Source">
+            {reading ? (
+              <a href={source} referrerPolicy="no-referrer">
+                Download .ics <span aria-hidden="true">↗</span>
+              </a>
+            ) : (
+              "—"
+            )}
+          </td>
         </tr>
       </tbody>
     </table>
   );
 }
 
-function SessionView({ session }: { session: ApprovedSession }) {
+function Evidence({
+  session,
+  observation,
+}: {
+  session: ApprovedSession;
+  observation?: Observation | undefined;
+}) {
   return (
-    <>
-      <p className={styles.context}>
-        {session.title}{" "}
-        <span>
-          Revision <code>{session.revision}</code>
-        </span>
-      </p>
-      <h1>The calendar hasn’t been checked.</h1>
-      <p className={styles.room}>
-        Approved room <code>{session.room}</code>
-      </p>
-      <CalendarRow room={session.room} />
-      <details>
-        <summary>Organizer session details</summary>
-        <dl>
-          <dt>Session UID</dt>
-          <dd>
-            <code>{session.uid}</code>
-          </dd>
-          <dt>Scheduled time</dt>
-          <dd>
-            {dateTime.formatRange(new Date(session.startUtc), new Date(session.endUtc))} UTC
-          </dd>
-        </dl>
-      </details>
-    </>
+    <details>
+      <summary>{observation ? "Inspect evidence" : "Organizer session details"}</summary>
+      <dl>
+        <dt>Session UID</dt>
+        <dd>
+          <code>{session.uid}</code>
+        </dd>
+        <dt>Scheduled time</dt>
+        <dd>
+          {dateTime.formatRange(new Date(session.startUtc), new Date(session.endUtc))} UTC
+        </dd>
+        {observation && (
+          <>
+            <dt>Retrieved</dt>
+            <dd>
+              <code>{observation.at}</code>
+            </dd>
+            <dt>Source</dt>
+            <dd>
+              <a href={source} referrerPolicy="no-referrer">
+                {source}
+              </a>
+            </dd>
+            {observation.comparison.result !== "unknown" && (
+              <>
+                <dt>Event in file</dt>
+                <dd>
+                  <code>{observation.comparison.event.uid}</code>
+                </dd>
+                <dt>File interval</dt>
+                <dd>
+                  <code>
+                    {observation.comparison.event.startUtc} –{" "}
+                    {observation.comparison.event.endUtc}
+                  </code>
+                </dd>
+                <dt>File location</dt>
+                <dd>
+                  <code>{observation.comparison.event.room}</code>
+                </dd>
+              </>
+            )}
+            <dt>Browser agents</dt>
+            <dd>{observation.agents.join(" → ")}</dd>
+            <dt>Scope</dt>
+            <dd>
+              Hosted calendar only. Personal calendars and the venue page were not checked.
+            </dd>
+          </>
+        )}
+      </dl>
+    </details>
   );
 }
 
+type Prompt = { goal: ApprovedSession; answer: (allow: boolean) => void };
+
+function Consent({ prompt }: { prompt: Prompt }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="consent-title" onCancel={() => prompt.answer(false)}>
+      <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
+      <p>
+        Check the public calendar for {prompt.goal.title} against room{" "}
+        <code>{prompt.goal.room}</code>.
+      </p>
+      <p>
+        <strong>Demo venue</strong> · <code>{venue}</code>
+      </p>
+      <p>
+        Echo will request the agent manifest, the venue_calendar network and workshop.ics. The
+        venue receives these public file requests without your question, organizer record or
+        credentials.
+      </p>
+      <div className={styles.actions}>
+        <button type="button" onClick={() => prompt.answer(false)}>
+          Decline
+        </button>
+        <button type="button" className={styles.primary} onClick={() => prompt.answer(true)}>
+          Allow once
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function SessionView({ session }: { session: ApprovedSession }) {
+  const [state, setState] = useState<State>({ kind: "idle" });
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const [question, setQuestion] = useState("");
+  const observation = state.kind === "observed" ? state : undefined;
+  const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
+  const comparison = observation?.comparison;
+  const error =
+    state.kind === "unknown"
+      ? state.reason
+      : comparison?.result === "unknown"
+        ? comparison.reason
+        : null;
+  async function start(text: string) {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setState({ kind: "loading" });
+    setPrompt(null);
+    const result = await checkRoom(
+      text,
+      (goal, signal) =>
+        new Promise((resolve) => {
+          const answer = (allow: boolean) => {
+            signal.removeEventListener("abort", cancel);
+            if (active.current === controller) setPrompt(null);
+            resolve(allow);
+          };
+          const cancel = () => answer(false);
+          signal.addEventListener("abort", cancel, { once: true });
+          setPrompt({ goal, answer });
+        }),
+      controller.signal,
+    );
+    if (!controller.signal.aborted) setState(result);
+  }
+  return (
+    <>
+      <p className={styles.context}>
+        {goal.title}{" "}
+        <span>
+          Revision <code>{goal.revision}</code>
+        </span>
+      </p>
+      <h1 aria-live="polite">{headline(state)}</h1>
+      <div className={styles.controls}>
+        <p className={styles.room}>
+          Approved room <code>{goal.room}</code>
+          {observation && <span> · Checked at {observation.at.slice(11, 19)} UTC</span>}
+        </p>
+        <button type="button" onClick={() => start("Check the workshop calendar.")}>
+          <span aria-hidden="true">↻</span>{" "}
+          {state.kind === "idle" ? "Check calendar" : "Check again"}
+        </button>
+      </div>
+      <CalendarRow room={goal.room} state={state} />
+      {error && (
+        <p className={styles.notice} role="alert">
+          {error}
+        </p>
+      )}
+      {comparison && comparison.result === "differs" && (
+        <section className={styles.notice}>
+          <p>Calendar location</p>
+          <code>
+            {comparison.event.room} → {goal.room}
+          </code>
+          <p>Ask the venue editor to update the calendar.</p>
+        </section>
+      )}
+      <Evidence session={goal} observation={observation} />
+      <div className={styles.command}>
+        <div className={styles.mode}>Local interpreter · Scripted, no key</div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (question.trim()) {
+              start(question.trim());
+              setQuestion("");
+            }
+          }}
+        >
+          <span aria-hidden="true">☰</span>
+          <input
+            aria-label="Ask Echo about this check"
+            data-agent-check="input"
+            placeholder="Ask Echo about this check"
+            maxLength={500}
+            required
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+          />
+          <button
+            type="submit"
+            className={styles.primary}
+            data-agent-check="send"
+            aria-label="Send question"
+          >
+            →
+          </button>
+        </form>
+      </div>
+      {prompt && <Consent prompt={prompt} />}
+    </>
+  );
+}
 export function Workspace({ session }: { session: ApprovedSession | null }) {
   return (
     <>

@@ -19,6 +19,8 @@ test("shows the organizer release without claiming a public read", async ({
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Workspace" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Check calendar" })).toBeFocused();
+  await page.keyboard.press("Tab");
   const summary = page.locator("summary");
   await expect(summary).toBeFocused();
   await expect(summary).toHaveCSS("outline-style", "solid");

@@ -16,6 +16,15 @@ p,
 dd {
   margin: 0;
 }
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+button span {
+  font-size: 1.45rem;
+  vertical-align: middle;
+  margin-right: 0.45rem;
+}
 header {
   background: white;
   border-bottom: 1px solid var(--rule);
@@ -63,7 +72,10 @@ header {
 }
 main {
   max-width: 75rem;
-  padding: 2.5rem var(--gutter);
+  padding: 2.5rem var(--gutter) 1.25rem;
+  min-height: calc(100dvh - 3.75rem);
+  display: flex;
+  flex-direction: column;
   margin: auto;
   overflow-wrap: anywhere;
 }
@@ -90,7 +102,7 @@ h1 {
 
 .room {
   font-size: 1.25rem;
-  margin-bottom: 2.25rem;
+  margin-bottom: 0;
 }
 :where(.room) code {
   font-size: 1.1em;
@@ -219,7 +231,7 @@ dt {
   }
   .room {
     font-size: 1.125rem;
-    margin-bottom: 1.5rem;
+    margin-bottom: 0;
   }
   thead {
     position: absolute;
@@ -259,5 +271,173 @@ dt {
   }
   dd + dt {
     margin-top: 0.5rem;
+  }
+}
+.controls,
+.actions,
+.command form,
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  justify-content: space-between;
+}
+.controls {
+  margin-bottom: 1.8rem;
+  flex-wrap: wrap;
+}
+.room span {
+  margin-left: 0.75rem;
+  display: inline-block;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  min-height: 2.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.35rem;
+  background: white;
+  font-weight: 600;
+  font-size: 1.125rem;
+  padding: 0.4rem 1rem;
+}
+button:hover {
+  background: #e5f2ee;
+}
+.primary {
+  color: white;
+  background: var(--accent);
+  border: 0;
+}
+.primary:hover {
+  background: #073e36;
+}
+.highlight {
+  background: #ffebc5;
+  padding: 0.18rem 0.5rem;
+}
+.status[data-result="differs"] {
+  color: #995300;
+  font-weight: 600;
+}
+.status[data-result="matches"] {
+  color: #246a39;
+}
+.status[data-result="differs"]::before,
+.status[data-result="matches"]::before,
+.status[data-result="unknown"]::before {
+  display: grid;
+  place-items: center;
+  width: 1.3em;
+  height: 1.3em;
+  font-weight: bold;
+  color: white;
+  background: #a35a00;
+  content: "!";
+  border: 0;
+}
+.status[data-result="matches"]::before {
+  content: "✓";
+  background: #287438;
+}
+.status[data-result="unknown"]::before {
+  content: "?";
+  background: var(--muted);
+}
+.notice {
+  background: white;
+  padding: 1rem 1.4rem 0.25rem;
+  font-size: 1.13rem;
+  box-shadow: inset 4px 0 #ae6406;
+}
+.notice code {
+  display: block;
+  font-size: clamp(1.55rem, 3vw, 2.25rem);
+  font-weight: bold;
+  margin: 0.4rem 0;
+}
+.command {
+  margin-top: auto;
+  padding-top: 1.8rem;
+}
+.mode {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+.command form {
+  border: 1px solid var(--rule);
+  background: white;
+  border-radius: 0.45rem;
+  padding: 0.4rem 0.65rem 0.4rem 1.2rem;
+  font-size: 1.2rem;
+}
+.command input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  padding: 0.35rem 1rem;
+}
+.command :where(form) span {
+  color: var(--accent);
+  font-weight: bold;
+}
+.command button {
+  font-size: 1.5rem;
+  padding: 0.25rem 0.65rem;
+}
+dialog {
+  color: inherit;
+  max-width: min(32rem, 92vw);
+  padding: 1.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.65rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(9 23 32 / 38%);
+}
+dialog h2 {
+  margin: 0;
+  line-height: 1.2;
+}
+dialog p {
+  margin: 1rem 0;
+}
+.actions {
+  justify-content: end;
+  margin-top: 1.5rem;
+}
+@media (max-width: 48rem) {
+  main {
+    min-height: calc(100dvh - 6rem);
+  }
+  .command form {
+    gap: 0.5rem;
+    padding-left: 0.6rem;
+    font-size: 1rem;
+  }
+  .command input {
+    padding: 0.3rem 0.45rem;
+  }
+  .command :where(form) span {
+    display: none;
+  }
+  .room span {
+    margin: 0.3rem 0 0;
+    display: block;
+    font-size: 1rem;
+  }
+  .controls {
+    margin-bottom: 1.25rem;
+  }
+  td code {
+    font-size: 1.2em;
   }
 }

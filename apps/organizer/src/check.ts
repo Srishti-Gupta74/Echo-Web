@@ -1,0 +1,128 @@
+import { type Comparison, compareCalendar } from "./calendar";
+import { modelClient } from "./model";
+import { loadNetwork, peer, source } from "./networks";
+import { createRunner } from "./runtime";
+import { type ApprovedSession, readApprovedSession } from "./session";
+import { CheckError, readJson, readText } from "./transport";
+
+export type Outcome =
+  | { kind: "declined" | "local"; goal: ApprovedSession }
+  | { kind: "unknown"; reason: string }
+  | {
+      kind: "observed";
+      goal: ApprovedSession;
+      comparison: Comparison;
+      at: string;
+      agents: string[];
+    };
+
+type Ask = (goal: ApprovedSession, signal: AbortSignal) => Promise<boolean>;
+
+async function release(signal: AbortSignal) {
+  const goal = readApprovedSession(await readJson("/session.json", signal));
+  if (!goal) throw new CheckError("No valid approved session was found.");
+  return goal;
+}
+
+export async function checkRoom(
+  question: string,
+  ask: Ask,
+  cancel: AbortSignal,
+): Promise<Outcome> {
+  const signal = AbortSignal.any([cancel, AbortSignal.timeout(60000)]);
+  const agents: string[] = [];
+  let goal: ApprovedSession | undefined;
+  let decision: boolean | undefined;
+  let observation: Extract<Outcome, { kind: "observed" }> | undefined;
+  let failure: unknown;
+  function guard() {
+    signal.throwIfAborted();
+    if (failure) throw failure;
+  }
+  // The runner reports tool failures to its model. Keep the original failure for the verdict.
+  async function capture<T>(action: () => Promise<T>): Promise<T> {
+    guard();
+    try {
+      return await action();
+    } catch (error) {
+      failure = error;
+      throw error;
+    }
+  }
+  try {
+    const local = await loadNetwork(`${location.origin}/echo`, signal);
+    const router = local.manifest.llm_router;
+    const run = await createRunner({
+      signal,
+      agents,
+      client: modelClient(router.base_url, router.model, signal),
+      consent: async () => {
+        guard();
+        if (!goal || decision !== undefined)
+          throw new CheckError("An approved workshop is required before contact.");
+        decision = await ask(goal, signal);
+        guard();
+        return decision ? "allow" : "decline";
+      },
+      resolveRemote: (url) =>
+        capture(async () => {
+          if (!goal || !decision || url !== peer)
+            throw new CheckError("Venue contact was not authorized.");
+          const approved = goal;
+          const venue = await loadNetwork(url, signal);
+          return {
+            invoke: () =>
+              capture(async () => {
+                const result = await run(venue, "Read the public workshop calendar.", () =>
+                  capture(async () => {
+                    if (observation)
+                      throw new CheckError("Only one download is allowed per check.");
+                    const bytes = await readText(source, signal, "text/calendar");
+                    const comparison = compareCalendar(bytes, approved);
+                    observation = {
+                      kind: "observed",
+                      goal: approved,
+                      comparison,
+                      at: new Date().toISOString(),
+                      agents,
+                    };
+                    return comparison;
+                  }),
+                );
+                return { result };
+              }),
+          };
+        }),
+    });
+    await run(local, question, () =>
+      capture(async () => {
+        if (goal) throw new CheckError("The organizer was asked for a duplicate read.");
+        goal = await release(signal);
+        return goal;
+      }),
+    );
+    guard();
+    if (!goal) throw new CheckError("The agent did not resolve an approved workshop.");
+    if (decision === false) return { kind: "declined", goal };
+    if (decision === undefined && /approved/i.test(question)) return { kind: "local", goal };
+    if (!observation) throw new CheckError("The check ended without calendar evidence.");
+    const latest = await release(signal);
+    if (JSON.stringify(latest) !== JSON.stringify(goal))
+      throw new CheckError("The organizer changed the session. Check again.");
+    if (Date.now() - Date.parse(observation.at) > 30000)
+      throw new CheckError("The observation expired. Check again.");
+    return observation;
+  } catch (error) {
+    if (decision === false && goal) return { kind: "declined", goal };
+    const cause = failure ?? error;
+    return {
+      kind: "unknown",
+      reason:
+        cause instanceof CheckError
+          ? cause.message
+          : signal.aborted || (cause instanceof Error && cause.name === "TimeoutError")
+            ? "The check timed out."
+            : "The check could not retrieve reliable evidence.",
+    };
+  }
+}

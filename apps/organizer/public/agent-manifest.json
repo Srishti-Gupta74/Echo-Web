@@ -1,0 +1,22 @@
+{
+  "protocol_name": "nsdeploy",
+  "networks": [
+    {
+      "name": "echo",
+      "front_man": "coordinator",
+      "hocon": "echo.json"
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:5173/api/v1",
+    "model": "echo-local",
+    "mock": true
+  },
+  "peer_policy": {
+    "mode": "closed"
+  },
+  "allowed_peers": ["http://127.0.0.1:5174"],
+  "actions": {
+    "agentTools": ["read_session"]
+  }
+}

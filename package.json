@@ -10,8 +10,9 @@
     "node": ">=24.14.0 <25"
   },
   "scripts": {
-    "dev": "npm run dev -w @echo/organizer",
-    "build": "npm run build -w @echo/organizer",
+    "runtime": "node scripts/runtime.mjs",
+    "dev": "npm run runtime && npm run dev -w @echo/organizer",
+    "build": "npm run runtime && npm run build -w @echo/organizer",
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",

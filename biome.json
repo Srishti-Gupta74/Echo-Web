@@ -6,6 +6,7 @@
       "!!**/test-results",
       "!!**/coverage",
       "!!**/playwright-report",
+      "!!apps/organizer/public/runtime",
       "!!package-lock.json"
     ]
   },

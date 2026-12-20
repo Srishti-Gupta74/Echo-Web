@@ -1,4 +1,5 @@
 node_modules/
+/apps/organizer/public/runtime/
 dist/
 coverage/
 .vite/
