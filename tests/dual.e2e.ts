@@ -83,13 +83,15 @@ test("a pending release requires another observed download after the deadline", 
     },
     { times: 1 },
   );
-  page.on("request", (r) => {
-    if (r.url().includes("workshop.ics")) files++;
+  await page.route("**/workshop.ics*", async (route) => {
+    files++;
+    await route.continue();
   });
   await page.getByRole("button", { name: "Check publications" }).click();
   await page.getByText("Allow once").click();
   await expect(page.getByText("Pending", { exact: true })).toBeVisible();
   await expect(page.getByRole("row", { name: /Calendar file/ })).toContainText("A-101");
+  expect(files).toBe(1);
   await page.clock.fastForward(13000);
   await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
   expect(files).toBe(1);
@@ -99,6 +101,7 @@ test("a pending release requires another observed download after the deadline", 
   expect(files).toBe(2);
   await page.clock.fastForward(31000);
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(2);
+  expect(files).toBe(2);
 });
 
 test("the manual release link opens local management without granting editor access", async ({
