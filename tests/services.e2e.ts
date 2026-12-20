@@ -126,3 +126,30 @@ test("page, calendar and availability advance separately and reset atomically at
   expect((await publish({ ...reset, calendar: state.calendar.version })).ok()).toBe(true);
   expect((await status()).calendar.room).toBe(initial.calendar.room);
 });
+
+test("the venue can publish local names without expanding organizer permissions", async ({
+  request,
+}) => {
+  const { owner, save, publish, status, path } = await session(request);
+  const room = "Upper Auditorium";
+  expect((await save({ operation: "approve", revision: owner.revision, room })).status()).toBe(
+    422,
+  );
+  const current = await status();
+  expect(current.rooms).toContain(room);
+  const release = {
+    operation: "release",
+    channel: "page",
+    version: current.page.version,
+    room,
+    available: true,
+  };
+  expect((await publish({ ...release, room: "B204" })).status()).toBe(422);
+  expect((await publish(release)).ok()).toBe(true);
+  const html = await (await request.get(path(`${sites.venue}/`))).text();
+  expect(html).toContain('id="room">Upper Auditorium</strong>');
+  const catalog = await (await request.get(path(`${sites.venue}/rooms.json`))).json();
+  expect(catalog.aliases).toContainEqual(
+    expect.objectContaining({ name: room, room: "B-204" }),
+  );
+});

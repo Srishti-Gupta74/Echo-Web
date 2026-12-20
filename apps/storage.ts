@@ -1,5 +1,6 @@
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { type Channel, type Edit, event, rooms, sites } from "./publication";
+import { publicationNames } from "./venue/rooms";
 
 export class Problem extends Error {
   constructor(readonly status: number) {
@@ -78,7 +79,11 @@ export class Ledger {
   current() {
     const rooms = this.profile.catalog;
     if (this.authority === "venue")
-      return { page: this.latest("page"), calendar: this.latest("calendar"), rooms };
+      return {
+        page: this.latest("page"),
+        calendar: this.latest("calendar"),
+        rooms: publicationNames(rooms),
+      };
     const [current, prior] = this.recent("approval");
     if (!current) throw new Problem(503);
     const { title, uid, startUtc, endUtc } = this.profile.workshop;
@@ -102,7 +107,9 @@ export class Ledger {
   ) {
     const current = this.latest(channel);
     if (current.version !== version) throw new Problem(409);
-    if (!this.profile.catalog.includes(room)) throw new Problem(422);
+    const allowed =
+      channel === "approval" ? this.profile.catalog : publicationNames(this.profile.catalog);
+    if (!allowed.includes(room)) throw new Problem(422);
     if (reset || current.room !== room || current.available !== available)
       this.append(channel, version + 1, room, available);
   }

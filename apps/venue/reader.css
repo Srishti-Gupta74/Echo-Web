@@ -146,8 +146,9 @@ button:hover {
 }
 .ticket strong {
   display: block;
+  overflow-wrap: anywhere;
   font:
-    normal 3.7rem / 1.15 Georgia,
+    normal clamp(2.1rem, 5vw, 3.7rem) / 1.15 Georgia,
     serif;
   margin: 0.3rem 0 0.8rem;
 }

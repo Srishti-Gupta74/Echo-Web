@@ -3,6 +3,7 @@ import { Publisher, service } from "../http";
 import manifest from "./agent-manifest.json";
 import links from "./links.json";
 import { renderPage } from "./page";
+import { venueCatalog } from "./rooms";
 import { serialize } from "./serialize";
 import network from "./venue_calendar.json";
 
@@ -12,6 +13,7 @@ export class Venue extends Publisher {
   }
   read(path: string) {
     const { workshop, publisher } = this.ledger.profile;
+    if (path === "/rooms.json") return Response.json(venueCatalog(this.ledger.profile.catalog));
     const calendar = path === publisher.calendar;
     const current = this.ledger.latest(calendar ? "calendar" : "page");
     if (!current.available) return new Response(null, { status: 503 });

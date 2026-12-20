@@ -146,7 +146,9 @@ export function service(
       ? ["/manage/start", "/manage/save", "/manage/access"]
       : ["/editor/status", "/editor/release"];
   const resources =
-    site === "organizer" ? ["/session.json"] : ["/publication.json", sites.calendar];
+    site === "organizer"
+      ? ["/session.json"]
+      : ["/publication.json", sites.calendar, "/rooms.json"];
   async function route(req: Request, env: Bindings, url: URL) {
     const path = url.pathname;
     if (url.origin !== sites[site]) throw new Problem(403);
