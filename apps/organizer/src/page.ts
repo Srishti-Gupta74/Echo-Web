@@ -35,9 +35,8 @@ function visible(node: Element) {
     current = current.parentNode
   ) {
     if (
-      ["hidden", "inert", "style", "aria-label"].some(
-        (key) => attribute(current, key) !== undefined,
-      ) ||
+      (current === node && attribute(current, "aria-label") !== undefined) ||
+      ["hidden", "inert", "style"].some((key) => attribute(current, key) !== undefined) ||
       attribute(current, "aria-hidden") === "true" ||
       ["template", "noscript", "dialog", "details"].includes(current.tagName)
     )

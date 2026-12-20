@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Approval, calendarUrl, sites } from "../../publication";
+import { requestedScope } from "../../intent";
+import { type Approval, sites } from "../../publication";
 import { openReader } from "./bridge";
 import { checkRoom, type Outcome } from "./check";
+import { evaluate, maxAge, type Row, type Scope } from "./decision";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
 import type { Provider } from "./provider";
 import { timestamp } from "./publishing";
+import { Results, Sources, summary } from "./Results";
 import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
@@ -19,10 +22,10 @@ const dateTime = new Intl.DateTimeFormat("en-GB", {
 type State = Outcome | { kind: "idle" | "loading" };
 type Observation = Extract<State, { kind: "observed" }>;
 
-function headline(state: State) {
+function headline(state: State, rows: Row[]) {
   switch (state.kind) {
     case "idle":
-      return "The calendar hasn’t been checked.";
+      return "The publications haven’t been checked.";
     case "loading":
       return "Checking the workshop room…";
     case "declined":
@@ -35,97 +38,9 @@ function headline(state: State) {
           The approved room is <span>{state.goal.room}.</span>
         </>
       );
-    case "observed": {
-      const value = state.comparison;
-      if (value.result === "unknown") return "The room couldn’t be verified.";
-      return value.result === "matches" ? (
-        <>
-          The calendar matches <span>{value.event.room}.</span>
-        </>
-      ) : (
-        <>
-          The calendar still lists <span>{value.event.room}.</span>
-        </>
-      );
-    }
+    case "observed":
+      return summary(rows, state.goal.room);
   }
-}
-
-function CalendarRow({ room, state, source }: { room: string; state: State; source: string }) {
-  const reading = state.kind === "observed" ? state.comparison : null;
-  const status =
-    reading?.result ??
-    (state.kind === "unknown"
-      ? "unknown"
-      : state.kind === "loading"
-        ? "checking"
-        : "unchecked");
-  const labels = {
-    matches: "Matches",
-    differs: "Differs",
-    unknown: "Unknown",
-    checking: "Checking",
-    unchecked: "Unchecked",
-  };
-  return (
-    <table aria-label="Calendar room comparison">
-      <thead>
-        <tr>
-          <th scope="col">Publication</th>
-          <th scope="col">Expected</th>
-          <th scope="col">Observed</th>
-          <th scope="col">Result</th>
-          <th scope="col">Source</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row">
-            <span className={styles.publication}>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              >
-                <rect x="2" y="5" width="20" height="17" rx="2" />
-                <path d="M7 2v6m10-6v6M2 10h20M6 14h2m3 0h2m3 0h2M6 18h2m3 0h2m3 0h2" />
-              </svg>
-              Calendar file
-            </span>
-          </th>
-          <td data-label="Expected">
-            <code>{room}</code>
-          </td>
-
-          <td data-label="Observed">
-            {reading && reading.result !== "unknown" ? (
-              <code className={reading.result === "differs" ? styles.highlight : undefined}>
-                {reading.event.room}
-              </code>
-            ) : (
-              "—"
-            )}
-          </td>
-          <td data-label="Result">
-            <span className={styles.status} data-result={status}>
-              {labels[status]}
-            </span>
-          </td>
-          <td data-label="Source">
-            {reading ? (
-              <a href={source} referrerPolicy="no-referrer">
-                Download .ics <span aria-hidden="true">↗</span>
-              </a>
-            ) : (
-              "—"
-            )}
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  );
 }
 
 function ReaderLink({ demo }: { demo: string }) {
@@ -165,12 +80,13 @@ function Evidence({
   owner,
   session,
   observation,
+  rows,
 }: {
   owner: Approval;
   session: ApprovedSession;
+  rows: Row[];
   observation?: Observation | undefined;
 }) {
-  const source = calendarUrl(owner.id);
   return (
     <details>
       <summary>{observation ? "Inspect evidence" : "Organizer session details"}</summary>
@@ -193,41 +109,22 @@ function Evidence({
         </dd>
         {observation && (
           <>
-            <dt>Retrieved</dt>
+            <dt>Venue catalog</dt>
             <dd>
-              <code>{observation.at}</code>
+              {observation.evidence.policy
+                ? `Version ${observation.evidence.policy.catalog.version}`
+                : "Unavailable"}
             </dd>
-            <dt>Source</dt>
-            <dd>
-              <a href={source} referrerPolicy="no-referrer">
-                {source}
-              </a>
-            </dd>
-            {observation.comparison.result !== "unknown" && (
-              <>
-                <dt>Event in file</dt>
-                <dd>
-                  <code>{observation.comparison.event.uid}</code>
-                </dd>
-                <dt>File interval</dt>
-                <dd>
-                  <code>
-                    {observation.comparison.event.startUtc} –{" "}
-                    {observation.comparison.event.endUtc}
-                  </code>
-                </dd>
-                <dt>File location</dt>
-                <dd>
-                  <code>{observation.comparison.event.room}</code>
-                </dd>
-              </>
-            )}
+            <Sources rows={rows} />
             <dt>Browser agents</dt>
-            <dd>{observation.agents.join(" → ")}</dd>
+            <dd>{observation.agents.join(" → ") || "Direct check without agents"}</dd>
             <ReaderLink demo={owner.id} />
             <dt>Scope</dt>
             <dd>
-              Hosted calendar only. Personal calendars and the venue page were not checked.
+              {observation.evidence.scope === "both"
+                ? "Venue page and hosted calendar."
+                : "Hosted calendar only. The page was not checked."}{" "}
+              Personal calendars are outside this check.
             </dd>
           </>
         )}
@@ -236,7 +133,7 @@ function Evidence({
   );
 }
 
-type Prompt = { goal: ApprovedSession; answer: (allow: boolean) => void };
+type Prompt = { scope: Scope; goal: ApprovedSession; answer: (allow: boolean) => void };
 
 function Consent({ prompt }: { prompt: Prompt }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -249,16 +146,18 @@ function Consent({ prompt }: { prompt: Prompt }) {
     <dialog ref={dialog} aria-labelledby="consent-title" onCancel={() => prompt.answer(false)}>
       <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
       <p>
-        Check the public calendar for {prompt.goal.title} against room{" "}
-        <code>{prompt.goal.room}</code>.
+        Check{" "}
+        {prompt.scope === "both" ? "the public venue page and calendar" : "the public calendar"}{" "}
+        for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
       </p>
       <p>
         <strong>Demo venue</strong> · <code>{venue}</code>
       </p>
       <p>
-        Echo will request the agent manifest, the {sites.network} network and{" "}
-        {sites.calendar.slice(1)} for this demo. The venue receives these public file requests
-        without your question, organizer record or credentials.
+        Echo will request the agent manifest, the {sites.network} network, room catalog, release
+        deadlines{prompt.scope === "both" ? ", attendee page" : ""} and{" "}
+        {sites.calendar.slice(1)} for this demo. Requests include the public demo ID, without
+        your question, organizer record or credentials.
       </p>
       <div className={styles.actions}>
         <button type="button" onClick={() => prompt.answer(false)}>
@@ -293,14 +192,27 @@ function SessionView({
   const [question, setQuestion] = useState("");
   const observation = state.kind === "observed" ? state : undefined;
   const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
-  const comparison = observation?.comparison;
-  const error =
-    state.kind === "unknown"
-      ? state.reason
-      : comparison?.result === "unknown"
-        ? comparison.reason
-        : null;
-  async function start(text: string) {
+  const [scope, setScope] = useState<Scope>("both");
+  const [direct, setDirect] = useState(false);
+  const [clock, setClock] = useState(Date.now);
+  const evidence = observation?.evidence;
+  const now = Math.max(clock, Date.now());
+  const rows = evidence ? evaluate(evidence, now).rows : [];
+  useEffect(() => {
+    if (!evidence) return;
+    const deadlines = evidence.readings.flatMap((r) => [
+      r.at + maxAge,
+      Date.parse(evidence.policy?.[r.channel] ?? ""),
+    ]);
+    const next = Math.min(...deadlines.filter((t) => t > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.max(0, next - Date.now()) + 10);
+    return () => clearTimeout(timer);
+  }, [evidence, now]);
+  async function start(text: string, withoutAgents = false) {
+    const target = requestedScope(text);
+    setScope(target);
+    setDirect(withoutAgents);
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
@@ -317,11 +229,12 @@ function SessionView({
           };
           const cancel = () => answer(false);
           signal.addEventListener("abort", cancel, { once: true });
-          setPrompt({ goal, answer });
+          setPrompt({ goal, answer, scope: target });
         }),
       controller.signal,
       visitor,
       owner.id,
+      withoutAgents,
     );
     if (!controller.signal.aborted) setState(result);
   }
@@ -334,39 +247,69 @@ function SessionView({
         </span>
         <RoomChange owner={owner} onSave={onSave} />
       </p>
-      <h1 aria-live="polite">{headline(state)}</h1>
+      <h1 aria-live="polite">{headline(state, rows)}</h1>
       <div className={styles.controls}>
         <p className={styles.room}>
           Approved room <code>{goal.room}</code>
-          {observation && <span>Checked at {observation.at.slice(11, 19)} UTC</span>}
+          {observation && (
+            <span>
+              Checked at {new Date(observation.evidence.completed).toISOString().slice(11, 19)}{" "}
+              UTC
+            </span>
+          )}
         </p>
-        <button type="button" onClick={() => start("Check the workshop calendar.")}>
-          <span aria-hidden="true">↻</span>{" "}
-          {state.kind === "idle" ? "Check calendar" : "Check again"}
-        </button>
+        <div className={styles.choices}>
+          <button
+            type="button"
+            onClick={() =>
+              start(
+                scope === "both" ? "Check both publications." : "Check the workshop calendar.",
+                direct,
+              )
+            }
+          >
+            <span aria-hidden="true">↻</span>{" "}
+            {state.kind === "idle" ? "Check publications" : "Check again"}
+          </button>
+          <button
+            type="button"
+            className={styles.settings}
+            onClick={() =>
+              start(
+                scope === "both" ? "Check the workshop calendar." : "Check both publications.",
+              )
+            }
+          >
+            {scope === "both" ? "Check calendar" : "Check publications"}
+          </button>
+        </div>
       </div>
-      <CalendarRow source={calendarUrl(owner.id)} room={goal.room} state={state} />
-      {error && (
+      <Results
+        room={goal.room}
+        rows={rows}
+        scope={scope}
+        status={
+          state.kind === "loading"
+            ? "checking"
+            : state.kind === "unknown"
+              ? "unknown"
+              : "unchecked"
+        }
+      />
+      {state.kind === "unknown" && (
         <p className={styles.notice} role="alert">
-          {error}
+          {state.reason}
         </p>
       )}
-      {comparison && comparison.result === "differs" && (
-        <section className={styles.notice}>
-          <p>Calendar location</p>
-          <code>
-            {comparison.event.room} → {goal.room}
-          </code>
-          <p>Ask the venue editor to update the calendar.</p>
-        </section>
-      )}
-      <Evidence owner={owner} session={goal} observation={observation} />
+      <Evidence owner={owner} session={goal} observation={observation} rows={rows} />
       <div className={styles.command}>
         <Settings
           current={visitor}
           select={(value) => {
             active.current?.abort();
             setVisitor(value);
+            setScope("both");
+            setDirect(false);
             setState({ kind: "idle" });
           }}
         />

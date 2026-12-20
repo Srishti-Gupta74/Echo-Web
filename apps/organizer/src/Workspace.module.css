@@ -523,3 +523,45 @@ button:disabled {
   opacity: 0.56;
   cursor: default;
 }
+
+.choices {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+td small {
+  display: block;
+  font-size: 1rem;
+  margin-top: 0.5rem;
+}
+td a {
+  white-space: nowrap;
+}
+.status[data-result="pending"] {
+  color: #835000;
+}
+.notice p:last-child {
+  padding-bottom: 0.65rem;
+}
+@media (max-width: 60rem) {
+  td,
+  tbody th {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 48rem) {
+  td > div {
+    min-width: 0;
+    text-align: right;
+  }
+  td {
+    gap: 1rem;
+  }
+  .choices {
+    gap: 0.5rem;
+  }
+  .choices button {
+    font-size: 1rem;
+  }
+}

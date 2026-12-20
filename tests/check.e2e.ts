@@ -8,7 +8,7 @@ const network = `${origin}/venue_calendar.json`;
 async function ask(page: Page) {
   await page.goto("/");
   const box = page.getByRole("textbox", { name: "Ask Echo about this check" });
-  await box.fill("Is the new workshop room live?");
+  await box.fill("Is the workshop calendar up to date?");
   await box.press("Enter");
   await expect(page.getByRole("dialog")).toContainText(origin);
 }
@@ -42,6 +42,7 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
   expect(requests.map((request) => request.url())).toEqual([
     manifest,
     network,
+    expect.stringMatching(/^http:\/\/127\.0\.0\.1:5174\/rooms\.json\?demo=[0-9a-f]{64}$/),
     expect.stringMatching(/^http:\/\/127\.0\.0\.1:5174\/workshop\.ics\?demo=[0-9a-f]{64}$/),
   ]);
   for (const request of requests) {
@@ -55,7 +56,7 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
   await expect(page.getByText("coordinator → schedule → calendar_reader")).toBeVisible();
   await expect(page.getByRole("link", { name: /Download/ })).toHaveAttribute(
     "href",
-    requests[2]?.url() ?? "",
+    requests[3]?.url() ?? "",
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true,
@@ -64,7 +65,7 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading")).toHaveText("The venue was not contacted.");
-  expect(requests).toHaveLength(3);
+  expect(requests).toHaveLength(4);
 });
 
 test("follows changed organizer and downloaded bytes", async ({ page }) => {

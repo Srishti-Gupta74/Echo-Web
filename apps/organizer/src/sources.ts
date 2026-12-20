@@ -16,6 +16,7 @@ export async function collect(
   goal: ApprovedSession,
   signal: AbortSignal,
   demo?: string,
+  delegate?: (read: () => Promise<Reading>) => Promise<Reading>,
 ) {
   const started = Date.now();
   const calendar = calendarUrl(demo);
@@ -48,7 +49,7 @@ export async function collect(
       .then((data) => policySchema.parse(data))
       .catch(() => null),
     scope === "both" ? read("page") : null,
-    read("calendar"),
+    delegate ? delegate(() => read("calendar")) : read("calendar"),
   ]);
   signal.throwIfAborted();
   return { scope, goal, started, policy, readings: document ? [document, file] : [file] };

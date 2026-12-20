@@ -6,7 +6,7 @@ const goal = { ...event, status: "approved" as const };
 const href = calendarUrl();
 const html = `<!doctype html><html lang="en"><body><article data-session-uid="${goal.uid}" data-edition="4" data-published="2026-12-20T12:00:00Z">
 <a download href="${href}">Download</a>
-<strong id="room">B-204</strong>
+<section aria-label="Workshop details"><strong id="room">B-204</strong></section>
 <p id="date">Friday, 8 January 2027</p>
 <p id="time"><time id="start" datetime="${goal.startUtc}">09:00</time> – <time id="end" datetime="${goal.endUtc}">10:00</time> UTC</p>
 </article></body></html>`;
@@ -28,6 +28,7 @@ it("reads ordinary text without loading scripts or resources", () => {
   }
 });
 it.each([
+  ['id="room"', 'id="room" aria-label="A-101"'],
   ['id="room"', 'hidden id="room"'],
   ["<article ", '<article style="display:none" '],
   ["B-204", "<span hidden>B-204</span>A-101"],

@@ -9,7 +9,7 @@ test("shows the organizer release without claiming a public read", async ({
     if (new URL(request.url()).origin !== baseURL) external.push(request.url());
   });
   await page.goto("/");
-  await expect(page.getByRole("heading")).toHaveText("The calendar hasn’t been checked.");
+  await expect(page.getByRole("heading")).toHaveText("The publications haven’t been checked.");
   await expect(page.getByText("Revision 12")).toBeVisible();
   const calendar = page.getByRole("row", { name: /Calendar file/ });
   await expect(calendar).toContainText("B-204");
@@ -22,6 +22,8 @@ test("shows the organizer release without claiming a public read", async ({
   await expect(page.getByRole("link", { name: "Publishers" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Change room" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Check publications" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Check calendar" })).toBeFocused();
   await page.keyboard.press("Tab");

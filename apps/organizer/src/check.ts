@@ -1,13 +1,14 @@
-import { intent } from "../../intent";
-import { calendarUrl, scoped } from "../../publication";
+import { intent, requestedScope } from "../../intent";
 import { executionBudget } from "./budget";
-import { type Comparison, compareCalendar } from "./calendar";
+import type { Evidence, Reading } from "./decision";
+import { directCheck } from "./direct";
 import { modelClient } from "./model";
 import { loadNetwork, peer } from "./networks";
 import type { Provider } from "./provider";
 import { createRunner } from "./runtime";
-import { type ApprovedSession, readApprovedSession } from "./session";
-import { CheckError, readJson, readText } from "./transport";
+import type { ApprovedSession } from "./session";
+import { collect, confirm, release } from "./sources";
+import { CheckError } from "./transport";
 
 export type Outcome =
   | { kind: "declined" | "local"; goal: ApprovedSession }
@@ -15,18 +16,11 @@ export type Outcome =
   | {
       kind: "observed";
       goal: ApprovedSession;
-      comparison: Comparison;
-      at: string;
+      evidence: Evidence;
       agents: string[];
     };
 
 type Ask = (goal: ApprovedSession, signal: AbortSignal) => Promise<boolean>;
-
-async function release(signal: AbortSignal, demo?: string) {
-  const goal = readApprovedSession(await readJson(scoped("/session.json", demo), signal));
-  if (!goal) throw new CheckError("No valid approved session was found.");
-  return goal;
-}
 
 export async function checkRoom(
   question: string,
@@ -34,6 +28,7 @@ export async function checkRoom(
   cancel: AbortSignal,
   visitor: Provider | null = null,
   demo?: string,
+  direct = false,
 ): Promise<Outcome> {
   const scope = intent(question);
   if (scope === "unsupported")
@@ -41,12 +36,24 @@ export async function checkRoom(
       kind: "unknown",
       reason: "Ask about the approved workshop room or the published calendar.",
     };
+  const target = requestedScope(question);
+  if (direct && scope === "calendar") {
+    try {
+      return await directCheck(target, ask, cancel, demo);
+    } catch (error) {
+      return {
+        kind: "unknown",
+        reason:
+          error instanceof CheckError ? error.message : "The direct check could not complete.",
+      };
+    }
+  }
   const budget = executionBudget(cancel);
   const { signal } = budget;
   const agents: string[] = [];
   let goal: ApprovedSession | undefined;
   let decision: boolean | undefined;
-  let observation: Extract<Outcome, { kind: "observed" }> | undefined;
+  let observation: Awaited<ReturnType<typeof collect>> | undefined;
   let failure: unknown;
   function guard() {
     signal.throwIfAborted();
@@ -89,22 +96,27 @@ export async function checkRoom(
           return {
             invoke: () =>
               capture(async () => {
-                const result = await run(venue, "Read the public workshop calendar.", () =>
-                  capture(async () => {
-                    if (observation)
-                      throw new CheckError("Only one download is allowed per check.");
-                    const bytes = await readText(calendarUrl(demo), signal, "text/calendar");
-                    const comparison = compareCalendar(bytes, approved);
-                    observation = {
-                      kind: "observed",
-                      goal: approved,
-                      comparison,
-                      at: new Date().toISOString(),
-                      agents,
-                    };
-                    return comparison;
-                  }),
-                );
+                if (observation)
+                  throw new CheckError("Only one set of readings is allowed per check.");
+                let result: { text: string } | undefined;
+                observation = await collect(target, approved, signal, demo, async (read) => {
+                  let reading: Reading | undefined;
+                  let started = false;
+                  result = await run(venue, "Read the public workshop calendar.", () =>
+                    capture(async () => {
+                      if (started)
+                        throw new CheckError("Only one download is allowed per check.");
+                      started = true;
+                      reading = await read();
+                      return { received: reading.comparison.result !== "unknown" };
+                    }),
+                  );
+                  guard();
+                  if (!reading)
+                    throw new CheckError("The calendar reader did not return evidence.");
+                  return reading;
+                });
+                if (!result) throw new CheckError("The calendar reader was unavailable.");
                 return { result };
               }),
           };
@@ -122,12 +134,8 @@ export async function checkRoom(
     if (decision === false) return { kind: "declined", goal };
     if (decision === undefined && scope === "local") return { kind: "local", goal };
     if (!observation) throw new CheckError("The check ended without calendar evidence.");
-    const latest = await release(signal, demo);
-    if (JSON.stringify(latest) !== JSON.stringify(goal))
-      throw new CheckError("The organizer changed the session. Check again.");
-    if (Date.now() - Date.parse(observation.at) > 30000)
-      throw new CheckError("The observation expired. Check again.");
-    return observation;
+    const evidence = await confirm(observation, signal, demo);
+    return { kind: "observed", goal, agents, evidence };
   } catch (error) {
     if (!signal.aborted && decision === false && goal) return { kind: "declined", goal };
     const cause = failure ?? error;
