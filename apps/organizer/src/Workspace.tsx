@@ -81,8 +81,10 @@ function Evidence({
   session,
   observation,
   rows,
+  runDirect,
 }: {
   owner: Approval;
+  runDirect: () => void;
   session: ApprovedSession;
   rows: Row[];
   observation?: Observation | undefined;
@@ -129,11 +131,20 @@ function Evidence({
           </>
         )}
       </dl>
+      <p>Compare both publications using the same rules without a model or agents.</p>
+      <button type="button" className={styles.settings} onClick={runDirect}>
+        Run direct check
+      </button>
     </details>
   );
 }
 
-type Prompt = { scope: Scope; goal: ApprovedSession; answer: (allow: boolean) => void };
+type Prompt = {
+  direct: boolean;
+  scope: Scope;
+  goal: ApprovedSession;
+  answer: (allow: boolean) => void;
+};
 
 function Consent({ prompt }: { prompt: Prompt }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -146,7 +157,7 @@ function Consent({ prompt }: { prompt: Prompt }) {
     <dialog ref={dialog} aria-labelledby="consent-title" onCancel={() => prompt.answer(false)}>
       <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
       <p>
-        Check{" "}
+        {prompt.direct ? "Direct check of" : "Check"}{" "}
         {prompt.scope === "both" ? "the public venue page and calendar" : "the public calendar"}{" "}
         for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
       </p>
@@ -229,7 +240,7 @@ function SessionView({
           };
           const cancel = () => answer(false);
           signal.addEventListener("abort", cancel, { once: true });
-          setPrompt({ goal, answer, scope: target });
+          setPrompt({ goal, answer, scope: target, direct: withoutAgents });
         }),
       controller.signal,
       visitor,
@@ -253,8 +264,8 @@ function SessionView({
           Approved room <code>{goal.room}</code>
           {observation && (
             <span>
-              Checked at {new Date(observation.evidence.completed).toISOString().slice(11, 19)}{" "}
-              UTC
+              {direct ? "Direct check at" : "Checked at"}{" "}
+              {new Date(observation.evidence.completed).toISOString().slice(11, 19)} UTC
             </span>
           )}
         </p>
@@ -301,7 +312,13 @@ function SessionView({
           {state.reason}
         </p>
       )}
-      <Evidence owner={owner} session={goal} observation={observation} rows={rows} />
+      <Evidence
+        runDirect={() => start("Check both publications.", true)}
+        owner={owner}
+        session={goal}
+        observation={observation}
+        rows={rows}
+      />
       <div className={styles.command}>
         <Settings
           current={visitor}
