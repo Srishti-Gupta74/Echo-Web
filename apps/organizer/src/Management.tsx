@@ -164,17 +164,21 @@ function Release({
   owner,
   onSave,
   initial,
+  clock,
   action,
   close,
   done,
 }: Owner & {
   initial: VenueState;
+  clock: number;
   action: Intent;
   close: () => void;
   done: (v: VenueState, msg: string) => void;
 }) {
   const current = action === "reset" ? null : initial[action];
   const [room, setRoom] = useState(current?.room ?? "");
+  const [delay, setDelay] = useState(false);
+  const scheduled = current && Date.parse(current.published) > clock;
   const [available, setAvailable] = useState(current?.available ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -198,11 +202,19 @@ function Release({
         const next = await venueRequest(owner.id, {
           operation: "release",
           channel: action,
+          ...(delay && available ? { delay: 15 as const } : {}),
           room,
           available,
           version: current.version,
         });
-        done(next, available ? `Published ${label} · ${room}` : `The ${label} is paused.`);
+        done(
+          next,
+          delay && available
+            ? `Scheduled ${label} for ${timestamp(next[action].published)}. Visitors see the earlier edition until then.`
+            : available
+              ? `Published ${label} · ${room}`
+              : `The ${label} is paused.`,
+        );
       }
     } catch (err) {
       setError(
@@ -225,7 +237,8 @@ function Release({
         <>
           <p>
             Current room <code>{current.room}</code> ·{" "}
-            {current.available ? "Published" : "Paused"} · Version {current.version}
+            {scheduled ? "Scheduled" : current.available ? "Published" : "Paused"} · Version{" "}
+            {current.version}
           </p>
           <label>
             Publish room
@@ -247,9 +260,19 @@ function Release({
             />{" "}
             Available to visitors
           </label>
+          {current.available && available && !scheduled && (
+            <label className={css.check}>
+              <input
+                type="checkbox"
+                checked={delay}
+                onChange={(e) => setDelay(e.target.checked)}
+              />
+              Release in 15 seconds
+            </label>
+          )}
           <p>
             {available
-              ? `Publish ${room} on the ${label}.`
+              ? `${delay ? "Schedule" : "Publish"} ${room} on the ${label}.`
               : `Pause the ${label} for visitors.`}{" "}
             The other publication stays unchanged.
           </p>
@@ -276,7 +299,9 @@ function Release({
             : !current
               ? "Confirm reset"
               : available
-                ? "Publish now"
+                ? delay
+                  ? "Schedule release"
+                  : "Publish now"
                 : "Pause publication"}
         </button>
       </div>
@@ -286,6 +311,18 @@ function Release({
 
 export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () => void }) {
   const [venue, setVenue] = useState<VenueState>();
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!venue) return;
+    const next = Math.min(
+      ...[venue.page, venue.calendar]
+        .map((r) => Date.parse(r.published))
+        .filter((time) => time > clock),
+    );
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.max(0, next - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [clock, venue]);
   const [intent, setIntent] = useState<Intent>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -295,6 +332,7 @@ export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () =
     setError("");
     try {
       setVenue(await venueRequest(owner.id));
+      setClock(Date.now());
       onEditor();
     } catch (err) {
       setError(feedback(err));
@@ -345,7 +383,13 @@ export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () =
                   </small>
                 </div>
                 <code>{row.room}</code>
-                <span>{row.available ? "Published" : "Paused"}</span>
+                <span>
+                  {Date.parse(row.published) > clock
+                    ? "Scheduled"
+                    : row.available
+                      ? "Published"
+                      : "Paused"}
+                </span>
                 <button type="button" onClick={() => setIntent(channel)}>
                   Edit {channel}
                 </button>
@@ -369,10 +413,12 @@ export function Publishers({ owner, onSave, onEditor }: Owner & { onEditor: () =
             <Release
               owner={owner}
               initial={venue}
+              clock={clock}
               close={() => setIntent(undefined)}
               action={intent}
               onSave={onSave}
               done={(next, msg) => {
+                setClock(Date.now());
                 setVenue(next);
                 setIntent(undefined);
                 setMessage(msg);

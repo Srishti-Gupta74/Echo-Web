@@ -126,3 +126,30 @@ test("pause the file while the page remains available and restore it", async ({ 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await verify(page, "The calendar still lists A-101.");
 });
+
+test("the editor can schedule a page while the visitor sees its prior edition", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await editor(page);
+  await button(page, "Edit page").click();
+  await page.getByLabel("Publish room").selectOption("Upper Auditorium");
+  await page.getByLabel("Release in 15 seconds").check();
+  await button(page, "Schedule release").click();
+  await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
+  const url = await page.getByRole("link", { name: /Open venue page/ }).getAttribute("href");
+  if (!url) throw new Error("Missing reader");
+  const visitor = await browser.newPage();
+  try {
+    await visitor.goto(url);
+    await expect(visitor.locator("#room")).toHaveText("B-204");
+    await expect(page.getByText("Scheduled", { exact: true })).toHaveCount(0, {
+      timeout: 19000,
+    });
+    await visitor.reload();
+    await expect(visitor.locator("#room")).toHaveText("Upper Auditorium");
+  } finally {
+    await visitor.close();
+  }
+});
