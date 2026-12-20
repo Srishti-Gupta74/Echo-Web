@@ -1,8 +1,8 @@
 import { CheckError } from "./transport";
 
-export type Provider = Readonly<{ base: string; model: string; key: string }>;
+export type Provider = Readonly<{ base: string; model: string; key: string; stream: boolean }>;
 
-export function provider(base: string, model: string, key: string): Provider {
+export function provider(base: string, model: string, key: string, stream = false): Provider {
   const endpoint = URL.parse(base.trim());
   if (
     endpoint?.protocol !== "https:" ||
@@ -24,5 +24,10 @@ export function provider(base: string, model: string, key: string): Provider {
     throw new CheckError("Enter a model identifier.");
   if (!/^[\x21-\x7e]{4,4096}$/.test(key) || model.includes(key) || endpoint.href.includes(key))
     throw new CheckError("Enter the provider key only in the key field.");
-  return Object.freeze({ base: endpoint.href.replace(/\/+$/, ""), model: model.trim(), key });
+  return Object.freeze({
+    base: endpoint.href.replace(/\/+$/, ""),
+    model: model.trim(),
+    key,
+    stream,
+  });
 }

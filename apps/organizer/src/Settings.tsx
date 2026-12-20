@@ -58,6 +58,7 @@ export function Settings({
                   String(data.get("base")),
                   String(data.get("model")),
                   String(data.get("credential")),
+                  data.has("stream"),
                 ),
               );
             } catch (error) {
@@ -98,6 +99,10 @@ export function Settings({
             Kept in memory until you switch to local mode or reload. Only use a provider you
             trust.
           </span>
+          <label className={styles.streaming}>
+            <input type="checkbox" name="stream" defaultChecked={current?.stream ?? false} />{" "}
+            Stream model responses
+          </label>
           {error && <p role="alert">{error}</p>}
           <div className={styles.actions}>
             <button type="button" onClick={() => dialog.current?.close()}>

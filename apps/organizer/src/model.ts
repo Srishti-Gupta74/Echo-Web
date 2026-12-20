@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Provider } from "./provider";
-import { CheckError, readJson } from "./transport";
+import { streamedCompletion } from "./stream";
+import { CheckError, readJson, readText } from "./transport";
 
 const call = z.object({
   id: z.string().min(1).max(128),
@@ -10,6 +11,7 @@ const call = z.object({
 const completion = z.object({
   choices: z.tuple([
     z.object({
+      finish_reason: z.enum(["stop", "tool_calls"]).nullish(),
       message: z.object({
         content: z.string().max(8192).nullish(),
         tool_calls: z.array(call).max(1).optional(),
@@ -34,18 +36,19 @@ export function modelClient(
         model: visitor?.model ?? model,
         messages,
         tools,
-        stream: false,
+        stream: visitor?.stream ?? false,
       });
       if (visitor) {
         if (body.includes(visitor.key))
           throw new CheckError("Sensitive data was withheld from the model context.");
         headers.set("Authorization", `Bearer ${visitor.key}`);
       }
-      const message = await readJson(`${visitor?.base ?? base}/chat/completions`, signal, {
-        method: "POST",
-        headers,
-        body,
-      })
+      const endpoint = `${visitor?.base ?? base}/chat/completions`;
+      const options = { method: "POST", headers, body };
+      const response = visitor?.stream
+        ? readText(endpoint, signal, "text/event-stream", options).then(streamedCompletion)
+        : readJson(endpoint, signal, options);
+      const message = await response
         .then((data) => {
           if (visitor && JSON.stringify(data).includes(visitor.key)) throw new Error();
           return completion.parse(data).choices[0].message;
