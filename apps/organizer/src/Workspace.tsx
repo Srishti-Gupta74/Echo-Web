@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Approval, calendarUrl } from "../../publication";
+import { type Approval, calendarUrl, sites } from "../../publication";
 import { openReader } from "./bridge";
 import { checkRoom, type Outcome } from "./check";
 import { Publishers, RoomChange } from "./Management";
@@ -257,9 +257,9 @@ function Consent({ prompt }: { prompt: Prompt }) {
         <strong>Demo venue</strong> · <code>{venue}</code>
       </p>
       <p>
-        Echo will request the agent manifest, the venue_calendar network and workshop.ics. The
-        venue receives these public file requests without your question, organizer record or
-        credentials.
+        Echo will request the agent manifest, the {sites.network} network and{" "}
+        {sites.calendar.slice(1)} for this demo. The venue receives these public file requests
+        without your question, organizer record or credentials.
       </p>
       <div className={styles.actions}>
         <button type="button" onClick={() => prompt.answer(false)}>

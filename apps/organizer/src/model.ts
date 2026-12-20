@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Provider } from "./provider";
 import { streamedCompletion } from "./stream";
+import { structuredReply, structuredRequest } from "./structured";
 import { CheckError, readJson, readText } from "./transport";
 
 const call = z.object({
@@ -19,23 +20,39 @@ const completion = z.object({
     }),
   ]),
 });
-export type ModelTurn = { messages: unknown[]; tools: { function: { name: string } }[] };
+export type ModelTurn = {
+  messages: { role: string }[];
+  tools: { function: { name: string; parameters?: unknown } }[];
+};
 
 export function modelClient(
   base: string,
   model: string,
   signal: AbortSignal,
   visitor: Provider | null = null,
+  scope?: "local" | "calendar",
 ) {
   let remaining = 10;
   return {
     async chat({ messages, tools }: ModelTurn) {
       if (--remaining < 0) throw new CheckError("The check reached its step limit.");
       const headers = new Headers({ "Content-Type": "application/json" });
+      const results = messages.filter((message) => message.role === "tool").length;
+      const coordinator = tools.some((tool) => tool.function.name === "schedule");
+      const needed = results === 0 || (results === 1 && coordinator && scope === "calendar");
+      const candidates =
+        visitor && scope && coordinator && needed
+          ? tools.filter((t) => (t.function.name === "schedule") === (results === 0))
+          : tools;
       const body = JSON.stringify({
         model: visitor?.model ?? model,
-        messages,
-        tools,
+        ...(visitor?.structured
+          ? structuredRequest({ messages, tools: candidates }, needed)
+          : {
+              messages,
+              tools: candidates,
+              tool_choice: visitor && scope ? (needed ? "required" : "none") : undefined,
+            }),
         stream: visitor?.stream ?? false,
       });
       if (visitor) {
@@ -51,7 +68,8 @@ export function modelClient(
       const message = await response
         .then((data) => {
           if (visitor && JSON.stringify(data).includes(visitor.key)) throw new Error();
-          return completion.parse(data).choices[0].message;
+          const reply = completion.parse(data).choices[0].message;
+          return visitor?.structured ? structuredReply(reply.content ?? "", needed) : reply;
         })
         .catch(() => {
           throw new CheckError(
@@ -62,8 +80,12 @@ export function modelClient(
         });
       for (const item of message.tool_calls ?? []) {
         const { name, arguments: args } = item.function;
-        if (!tools.some((tool) => tool.function.name === name))
+        if (
+          (visitor && scope && !needed) ||
+          !candidates.some((tool) => tool.function.name === name)
+        )
           throw new CheckError("An agent requested an unavailable action.");
+        if (args.length > 2048) throw new CheckError("The action arguments were too long.");
         const schema = name.startsWith("website_")
           ? z.strictObject({})
           : z.strictObject({ request: z.string().min(1).max(500) });

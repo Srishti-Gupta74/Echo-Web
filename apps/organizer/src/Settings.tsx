@@ -58,7 +58,8 @@ export function Settings({
                   String(data.get("base")),
                   String(data.get("model")),
                   String(data.get("credential")),
-                  data.has("stream"),
+                  data.get("format") === "stream",
+                  data.get("format") === "structured",
                 ),
               );
             } catch (error) {
@@ -99,9 +100,19 @@ export function Settings({
             Kept in memory until you switch to local mode or reload. Only use a provider you
             trust.
           </span>
-          <label className={styles.streaming}>
-            <input type="checkbox" name="stream" defaultChecked={current?.stream ?? false} />{" "}
-            Stream model responses
+          <label>
+            Response format
+            <select
+              className={styles.format}
+              name="format"
+              defaultValue={
+                current?.structured ? "structured" : current?.stream ? "stream" : "native"
+              }
+            >
+              <option value="native">Native tool calls</option>
+              <option value="stream">Stream model responses</option>
+              <option value="structured">JSON schema</option>
+            </select>
           </label>
           {error && <p role="alert">{error}</p>}
           <div className={styles.actions}>

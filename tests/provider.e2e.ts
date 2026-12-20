@@ -67,7 +67,7 @@ for (const stream of [false, true]) {
     await page.getByLabel("Router base URL").fill(provider);
     await page.getByLabel("Model", { exact: true }).fill("visitor-model");
     await page.getByLabel("API key").fill(sentinel);
-    if (stream) await page.getByLabel("Stream model responses").check();
+    if (stream) await page.getByLabel("Response format").selectOption("stream");
     await page.getByRole("button", { name: "Apply" }).click();
     await page.getByText("Check calendar").click();
     await expect(page.getByText("Allow once")).toBeVisible();

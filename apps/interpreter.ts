@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { intent } from "./intent";
 
 const turn = z.object({
   messages: z
@@ -31,11 +32,7 @@ export function interpret(input: unknown) {
     if (receipt?.status !== "succeeded" || receipt.result?.status !== "approved") {
       return finish("No approved session.");
     }
-    if (
-      /\bapproved\b/i.test(question) &&
-      !/\b(calendar|file|live|check|match)\b/i.test(question)
-    )
-      return finish(answer.text);
+    if (intent(question) !== "calendar") return finish(answer.text);
   }
   const args = step.startsWith("website_")
     ? {}

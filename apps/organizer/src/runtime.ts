@@ -36,6 +36,7 @@ async function loadRuntime(): Promise<Runner> {
 
 type Options = {
   signal: AbortSignal;
+  deadline?: () => number;
   client: ReturnType<typeof modelClient>;
   consent: () => Promise<"allow" | "decline">;
   resolveRemote: (
@@ -46,8 +47,11 @@ type Options = {
 
 export async function createRunner(options: Options) {
   const runtime = await loadRuntime();
+  const fallback = Date.now() + 60000;
   const composition = {
-    deadline: Date.now() + 60000,
+    get deadline() {
+      return options.deadline?.() ?? fallback;
+    },
     clock: { signal: options.signal },
     agentCalls: 0,
     maxAgentCalls: 3,

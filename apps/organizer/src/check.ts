@@ -1,4 +1,6 @@
+import { intent } from "../../intent";
 import { calendarUrl, scoped } from "../../publication";
+import { executionBudget } from "./budget";
 import { type Comparison, compareCalendar } from "./calendar";
 import { modelClient } from "./model";
 import { loadNetwork, peer } from "./networks";
@@ -33,7 +35,14 @@ export async function checkRoom(
   visitor: Provider | null = null,
   demo?: string,
 ): Promise<Outcome> {
-  const signal = AbortSignal.any([cancel, AbortSignal.timeout(60000)]);
+  const scope = intent(question);
+  if (scope === "unsupported")
+    return {
+      kind: "unknown",
+      reason: "Ask about the approved workshop room or the published calendar.",
+    };
+  const budget = executionBudget(cancel);
+  const { signal } = budget;
   const agents: string[] = [];
   let goal: ApprovedSession | undefined;
   let decision: boolean | undefined;
@@ -59,12 +68,15 @@ export async function checkRoom(
     const run = await createRunner({
       signal,
       agents,
-      client: modelClient(router.base_url, router.model, signal, visitor),
+      deadline: () => budget.deadline,
+      client: modelClient(router.base_url, router.model, signal, visitor, scope),
       consent: async () => {
         guard();
+        if (scope === "local") return "decline";
         if (!goal || decision !== undefined)
           throw new CheckError("An approved workshop is required before contact.");
-        decision = await ask(goal, signal);
+        const approved = goal;
+        decision = await budget.decide(() => ask(approved, signal));
         guard();
         return decision ? "allow" : "decline";
       },
@@ -108,7 +120,7 @@ export async function checkRoom(
     guard();
     if (!goal) throw new CheckError("The agent did not resolve an approved workshop.");
     if (decision === false) return { kind: "declined", goal };
-    if (decision === undefined && /approved/i.test(question)) return { kind: "local", goal };
+    if (decision === undefined && scope === "local") return { kind: "local", goal };
     if (!observation) throw new CheckError("The check ended without calendar evidence.");
     const latest = await release(signal, demo);
     if (JSON.stringify(latest) !== JSON.stringify(goal))
@@ -128,5 +140,7 @@ export async function checkRoom(
             ? "The check timed out."
             : "The check could not retrieve reliable evidence.",
     };
+  } finally {
+    budget.stop();
   }
 }

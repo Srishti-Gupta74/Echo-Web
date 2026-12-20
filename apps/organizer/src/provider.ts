@@ -1,8 +1,20 @@
 import { CheckError } from "./transport";
 
-export type Provider = Readonly<{ base: string; model: string; key: string; stream: boolean }>;
+export type Provider = Readonly<{
+  base: string;
+  model: string;
+  key: string;
+  stream: boolean;
+  structured: boolean;
+}>;
 
-export function provider(base: string, model: string, key: string, stream = false): Provider {
+export function provider(
+  base: string,
+  model: string,
+  key: string,
+  stream = false,
+  structured = false,
+): Provider {
   const endpoint = URL.parse(base.trim());
   if (
     endpoint?.protocol !== "https:" ||
@@ -10,11 +22,8 @@ export function provider(base: string, model: string, key: string, stream = fals
     endpoint.password ||
     endpoint.search ||
     endpoint.hash ||
-    endpoint.hostname === "localhost" ||
-    endpoint.hostname.endsWith(".localhost") ||
-    endpoint.hostname.startsWith("127.") ||
-    endpoint.hostname === "[::1]" ||
-    !endpoint.hostname.includes(".")
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]+$/i.test(endpoint.hostname) ||
+    /\.(?:local|localhost|internal|lan|home|home\.arpa)$/i.test(endpoint.hostname)
   ) {
     throw new CheckError(
       "Use a public HTTPS base URL without credentials, a query or a fragment.",
@@ -28,6 +37,7 @@ export function provider(base: string, model: string, key: string, stream = fals
     base: endpoint.href.replace(/\/+$/, ""),
     model: model.trim(),
     key,
-    stream,
+    stream: stream && !structured,
+    structured,
   });
 }

@@ -499,9 +499,14 @@ dialog p {
   border-radius: 0.35rem;
   border: 1px solid #75808a;
 }
-.settingsForm .streaming {
-  display: flex;
-  align-items: center;
+.format {
+  font: inherit;
+  border: 1px solid #75808a;
+  border-radius: 0.35rem;
+  padding: 0.6rem;
+  min-width: 0;
+  background: white;
+  color: inherit;
 }
 .settingsForm .actions {
   flex-wrap: wrap;

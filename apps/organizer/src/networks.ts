@@ -1,9 +1,8 @@
 import { z } from "zod";
+import { sites } from "../../publication";
 import { CheckError, readJson } from "./transport";
-
-export const venue = "http://127.0.0.1:5174";
-export const peer = `${venue}/venue_calendar`;
-export const source = `${venue}/workshop.ics`;
+export const venue = sites.venue;
+export const peer = `${venue}/${sites.network}`;
 
 const description = z
   .string()
@@ -50,8 +49,8 @@ const localTools = z.tuple([
   action("website_read_session"),
 ]);
 const peerTools = z.tuple([
-  agent("calendar_reader", ["website_read_calendar"]),
-  action("website_read_calendar"),
+  agent(sites.reader, [`website_${sites.action}`]),
+  action(`website_${sites.action}`),
 ]);
 
 export async function loadNetwork(url: string, signal: AbortSignal) {
@@ -59,9 +58,9 @@ export async function loadNetwork(url: string, signal: AbortSignal) {
   if (!local && url !== peer)
     throw new CheckError("The requested venue or network is not allowed.");
   const base = local ? location.origin : venue;
-  const name = local ? "echo" : "venue_calendar";
-  const front = local ? "coordinator" : "calendar_reader";
-  const actionName = local ? "read_session" : "read_calendar";
+  const name = local ? "echo" : sites.network;
+  const front = local ? "coordinator" : sites.reader;
+  const actionName = local ? "read_session" : sites.action;
   const manifest = z
     .strictObject({
       protocol_name: z.literal("nsdeploy"),
