@@ -1,0 +1,65 @@
+import { type Channel, calendarUrl, scoped, sites } from "../../publication";
+import { compareCalendar } from "./calendar";
+import { policySchema, type Reading, type Scope } from "./decision";
+import { comparePage } from "./page";
+import { type ApprovedSession, readApprovedSession } from "./session";
+import { CheckError, readJson, readText } from "./transport";
+
+export async function release(signal: AbortSignal, demo?: string) {
+  const goal = readApprovedSession(await readJson(scoped("/session.json", demo), signal));
+  if (!goal) throw new CheckError("No valid approved session was found.");
+  return goal;
+}
+
+export async function collect(
+  scope: Scope,
+  goal: ApprovedSession,
+  signal: AbortSignal,
+  demo?: string,
+) {
+  const started = Date.now();
+  const calendar = calendarUrl(demo);
+  const page = scoped(`${sites.venue}/`, demo);
+  async function read(channel: Channel): Promise<Reading> {
+    const url = channel === "page" ? page : calendar;
+    try {
+      const bytes = await readText(
+        url,
+        signal,
+        channel === "page" ? "text/html" : "text/calendar",
+      );
+      const at = Date.now();
+      const comparison =
+        channel === "page" ? comparePage(bytes, goal, calendar) : compareCalendar(bytes, goal);
+      return { channel, url, at, comparison };
+    } catch (error) {
+      signal.throwIfAborted();
+      const reason =
+        error instanceof CheckError
+          ? error.message
+          : error instanceof Error && error.name === "TimeoutError"
+            ? "The request timed out."
+            : "The publication could not be read.";
+      return { channel, url, at: Date.now(), comparison: { result: "unknown", reason } };
+    }
+  }
+  const [policy, document, file] = await Promise.all([
+    readJson(scoped(`${sites.venue}/rooms.json`, demo), signal)
+      .then((data) => policySchema.parse(data))
+      .catch(() => null),
+    scope === "both" ? read("page") : null,
+    read("calendar"),
+  ]);
+  signal.throwIfAborted();
+  return { scope, goal, started, policy, readings: document ? [document, file] : [file] };
+}
+
+export async function confirm(
+  reads: Awaited<ReturnType<typeof collect>>,
+  signal: AbortSignal,
+  demo?: string,
+) {
+  const latest = await release(signal, demo).catch(() => null);
+  signal.throwIfAborted();
+  return { ...reads, latest, completed: Date.now() };
+}
