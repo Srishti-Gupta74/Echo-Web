@@ -89,7 +89,7 @@ select:focus-visible {
 }
 main {
   max-width: 75rem;
-  padding: 2.5rem var(--gutter) 1.25rem;
+  padding: 2.15rem var(--gutter) 1.1rem;
   min-height: calc(100dvh - 3.75rem);
   display: flex;
   flex-direction: column;
@@ -152,7 +152,7 @@ thead th {
 }
 tbody th,
 td {
-  padding: 1.25rem 0.75rem;
+  padding: 1.1rem 0.75rem;
   border-block: 1px solid var(--rule);
   background: white;
   font-weight: 400;
@@ -383,7 +383,7 @@ button:hover {
   font-size: 1.13rem;
   box-shadow: inset 4px 0 #ae6406;
 }
-.notice code {
+.changes code {
   display: block;
   font-size: clamp(1.55rem, 3vw, 2.25rem);
   font-weight: bold;
@@ -391,7 +391,7 @@ button:hover {
 }
 .command {
   margin-top: auto;
-  padding-top: 1.8rem;
+  padding-top: 1.25rem;
 }
 .mode {
   font-size: 0.9rem;
@@ -563,5 +563,76 @@ td a {
   }
   .choices button {
     font-size: 1rem;
+  }
+}
+
+.changes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-left: 4px solid #ae6406;
+  padding: 1rem 1.25rem;
+  background: white;
+  font-size: 1.125rem;
+}
+.changes > div {
+  min-width: 0;
+}
+.changes > div > div + div {
+  margin-top: 1rem;
+}
+.changes a {
+  padding: 0.8rem 1.25rem;
+  color: white;
+  background: var(--accent);
+  font-weight: 600;
+  border-radius: 0.35rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.changes a:hover {
+  background: #073e36;
+}
+.changes a span {
+  margin-left: 0.65rem;
+}
+dl dd {
+  min-width: 0;
+}
+details[open] {
+  padding-bottom: 0.65rem;
+}
+details[open] dd {
+  line-height: 1.5;
+}
+.status[data-result="superseded"]::before {
+  content: "–";
+  display: grid;
+  place-content: center;
+}
+.status[data-result="pending"]::before {
+  content: "…";
+  display: grid;
+  place-content: center;
+}
+@media (max-width: 48rem) {
+  .changes {
+    align-items: start;
+    flex-direction: column;
+    padding: 1rem;
+    font-size: 1rem;
+  }
+  .changes code {
+    font-size: 1.45rem;
+  }
+  .changes a {
+    font-size: 1rem;
+  }
+  tbody tr + tr {
+    border-top: 1px solid var(--rule);
+  }
+  td {
+    padding: 0.6rem 1rem;
   }
 }

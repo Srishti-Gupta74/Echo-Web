@@ -100,3 +100,18 @@ test("a pending release requires another observed download after the deadline", 
   await page.clock.fastForward(31000);
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(2);
 });
+
+test("the manual release link opens local management without granting editor access", async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith(sites.venue) && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check publications" }).press("Enter");
+  await page.getByText("Allow once").press("Enter");
+  await page.getByRole("link", { name: "Manage releases" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Open venue editor" })).toBeVisible();
+  expect(writes).toEqual([]);
+});

@@ -78,8 +78,12 @@
 }
 @media (max-width: 48rem) {
   .channel {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.8rem;
+  }
+  .channel code {
+    font-size: 1.18rem;
+    text-align: right;
   }
   .channel small {
     font-size: 0.85rem;

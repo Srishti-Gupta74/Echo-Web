@@ -280,7 +280,9 @@ function SessionView({
             }
           >
             <span aria-hidden="true">↻</span>{" "}
-            {state.kind === "idle" ? "Check publications" : "Check again"}
+            {state.kind === "idle" || state.kind === "local"
+              ? "Check publications"
+              : "Check again"}
           </button>
           <button
             type="button"

@@ -15,6 +15,7 @@ const labels = {
 };
 
 export function summary(rows: Row[], room: string) {
+  if (!rows.length) return "The publications haven’t been checked.";
   const different = rows.filter((row) => row.result === "differs");
   const pending = rows.some((row) => row.result === "pending");
   const missing = rows.some((row) => row.result === "unknown");
@@ -75,6 +76,7 @@ export function Results({
   rows: Row[];
   status: Status;
 }) {
+  const changes = rows.filter((r) => r.result === "differs");
   return (
     <>
       <table aria-label="Publication room comparison">
@@ -142,19 +144,24 @@ export function Results({
           })}
         </tbody>
       </table>
-      {rows
-        .filter((r) => r.result === "differs")
-        .map((row) => (
-          <section className={styles.notice} key={row.channel}>
-            <p>{row.channel === "calendar" ? "Calendar" : "Venue page"} location</p>
-            <code>
-              {row.event?.room} → {room}
-            </code>
-            <p>
-              Ask the venue editor to update the {row.channel === "page" ? "page" : "calendar"}.
-            </p>
-          </section>
-        ))}
+      {changes.length > 0 && (
+        <section className={styles.changes}>
+          <div>
+            {changes.map((row) => (
+              <div key={row.channel}>
+                <p>{row.channel === "calendar" ? "Calendar" : "Venue page"} location</p>
+                <code>
+                  {row.event?.room} → {room}
+                </code>
+              </div>
+            ))}
+            <p>Only the venue editor can publish a change.</p>
+          </div>
+          <a href="#publishers">
+            Manage releases <span aria-hidden="true">→</span>
+          </a>
+        </section>
+      )}
       {rows.some((r) => r.reason) && (
         <div role="alert" className={styles.notice}>
           {rows.map((row) =>
