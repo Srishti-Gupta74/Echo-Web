@@ -1,6 +1,7 @@
+import { calendarUrl, scoped } from "../../publication";
 import { type Comparison, compareCalendar } from "./calendar";
 import { modelClient } from "./model";
-import { loadNetwork, peer, source } from "./networks";
+import { loadNetwork, peer } from "./networks";
 import type { Provider } from "./provider";
 import { createRunner } from "./runtime";
 import { type ApprovedSession, readApprovedSession } from "./session";
@@ -19,8 +20,8 @@ export type Outcome =
 
 type Ask = (goal: ApprovedSession, signal: AbortSignal) => Promise<boolean>;
 
-async function release(signal: AbortSignal) {
-  const goal = readApprovedSession(await readJson("/session.json", signal));
+async function release(signal: AbortSignal, demo?: string) {
+  const goal = readApprovedSession(await readJson(scoped("/session.json", demo), signal));
   if (!goal) throw new CheckError("No valid approved session was found.");
   return goal;
 }
@@ -30,6 +31,7 @@ export async function checkRoom(
   ask: Ask,
   cancel: AbortSignal,
   visitor: Provider | null = null,
+  demo?: string,
 ): Promise<Outcome> {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(60000)]);
   const agents: string[] = [];
@@ -79,7 +81,7 @@ export async function checkRoom(
                   capture(async () => {
                     if (observation)
                       throw new CheckError("Only one download is allowed per check.");
-                    const bytes = await readText(source, signal, "text/calendar");
+                    const bytes = await readText(calendarUrl(demo), signal, "text/calendar");
                     const comparison = compareCalendar(bytes, approved);
                     observation = {
                       kind: "observed",
@@ -99,7 +101,7 @@ export async function checkRoom(
     await run(local, question, () =>
       capture(async () => {
         if (goal) throw new CheckError("The organizer was asked for a duplicate read.");
-        goal = await release(signal);
+        goal = await release(signal, demo);
         return goal;
       }),
     );
@@ -108,7 +110,7 @@ export async function checkRoom(
     if (decision === false) return { kind: "declined", goal };
     if (decision === undefined && /approved/i.test(question)) return { kind: "local", goal };
     if (!observation) throw new CheckError("The check ended without calendar evidence.");
-    const latest = await release(signal);
+    const latest = await release(signal, demo);
     if (JSON.stringify(latest) !== JSON.stringify(goal))
       throw new CheckError("The organizer changed the session. Check again.");
     if (Date.now() - Date.parse(observation.at) > 30000)

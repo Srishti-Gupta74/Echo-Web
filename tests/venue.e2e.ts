@@ -9,7 +9,7 @@ test("connects a read-only venue window and inspects the hosted bytes", async ({
   await page.getByText("Open venue reader").click();
   const reader = await pending;
   await expect(page.getByText("Read-only window connected.")).toBeVisible();
-  await expect(reader).toHaveURL("http://127.0.0.1:5174/");
+  await expect(reader).toHaveURL(/^http:\/\/127\.0\.0\.1:5174\/\?demo=[a-f0-9]{64}$/);
   await reader.getByLabel("Ask about the calendar").fill("Where is the workshop?");
   await reader.getByText("Read calendar").click();
   await expect(reader.locator("output")).toContainText("LOCATION:A-101");
@@ -27,7 +27,10 @@ test("a blocked window leaves the direct download available", async ({ page }) =
   await page.getByText("Inspect evidence").click();
   await page.getByText("Open venue reader").click();
   await expect(page.getByText(/Window unavailable/)).toBeVisible();
-  await expect(page.getByRole("link", { name: /Download/ })).toHaveAttribute("href", source);
+  await expect(page.getByRole("link", { name: /Download/ })).toHaveAttribute(
+    "href",
+    /^http:\/\/127\.0\.0\.1:5174\/workshop\.ics\?demo=[a-f0-9]{64}$/,
+  );
 });
 
 const source = "http://127.0.0.1:5174/workshop.ics";

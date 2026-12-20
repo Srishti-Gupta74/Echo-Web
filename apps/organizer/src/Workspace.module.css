@@ -64,7 +64,24 @@ header {
   color: inherit;
   font-weight: 650;
   text-decoration: none;
-  border-bottom: 4px solid var(--accent);
+  border-bottom: 4px solid transparent;
+}
+.bar a[aria-current] {
+  border-color: var(--accent);
+}
+.saved {
+  color: var(--accent);
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+:where(.context) .settings {
+  margin-left: auto;
+  min-height: 1.8rem;
 }
 
 .demo {
@@ -227,6 +244,9 @@ dt {
     flex-direction: column;
     gap: 0.3rem;
     font-size: 1rem;
+  }
+  :where(.context) .settings {
+    margin-left: 0;
   }
   .context span {
     color: var(--muted);
@@ -493,4 +513,8 @@ dialog p {
 }
 .settingsForm [role="alert"] {
   color: #913509;
+}
+button:disabled {
+  opacity: 0.56;
+  cursor: default;
 }

@@ -10,11 +10,11 @@ test("a local question uses the specialist without a peer call", async ({ page }
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("heading")).toHaveText("The approved room is B-204.");
   expect(requests.some((url) => url.includes(":5174"))).toBe(false);
-  expect(requests.some((url) => url.endsWith("/session.json"))).toBe(true);
+  expect(requests.some((url) => new URL(url).pathname === "/session.json")).toBe(true);
 });
 
 test("only the downloaded location changes the observed result", async ({ page }) => {
-  await page.route(file, async (route) => {
+  await page.route(`${file}*`, async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
@@ -28,7 +28,7 @@ test("only the downloaded location changes the observed result", async ({ page }
 });
 
 test("a slow calendar stops at the download deadline", async ({ page }) => {
-  await page.route(file, async (route) => {
+  await page.route(`${file}*`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 11000));
     await route.abort();
   });
@@ -45,7 +45,7 @@ test("a redirect cannot expand venue permission", async ({ page }) => {
     followed = true;
     return route.abort();
   });
-  await page.route(file, (route) =>
+  await page.route(`${file}*`, (route) =>
     route.fulfill({
       status: 302,
       headers: { Location: "http://127.0.0.1:5173/other", "Access-Control-Allow-Origin": "*" },
@@ -59,7 +59,7 @@ test("a redirect cannot expand venue permission", async ({ page }) => {
 });
 
 test("a failed network read never produces a comparison", async ({ page }) => {
-  await page.route(file, (route) => route.abort("failed"));
+  await page.route(`${file}*`, (route) => route.abort("failed"));
   await page.goto("/");
   await page.getByText("Check calendar").click();
   await page.getByText("Allow once").click();

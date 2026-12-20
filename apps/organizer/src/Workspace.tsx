@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Approval, calendarUrl } from "../../publication";
 import { openReader } from "./bridge";
 import { checkRoom, type Outcome } from "./check";
-import { source, venue } from "./networks";
+import { Publishers, RoomChange } from "./Management";
+import { venue } from "./networks";
 import type { Provider } from "./provider";
+import { timestamp } from "./publishing";
 import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
+import workshop from "./workshop.json";
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -48,7 +52,7 @@ function headline(state: State) {
   }
 }
 
-function CalendarRow({ room, state }: { room: string; state: State }) {
+function CalendarRow({ room, state, source }: { room: string; state: State; source: string }) {
   const reading = state.kind === "observed" ? state.comparison : null;
   const status =
     reading?.result ??
@@ -125,7 +129,7 @@ function CalendarRow({ room, state }: { room: string; state: State }) {
   );
 }
 
-function ReaderLink() {
+function ReaderLink({ demo }: { demo: string }) {
   const [message, setMessage] = useState("");
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
@@ -134,7 +138,7 @@ function ReaderLink() {
     const pending = new AbortController();
     current.current = pending;
     setMessage("Opening…");
-    const ready = await openReader(pending.signal);
+    const ready = await openReader(pending.signal, demo);
     if (!pending.signal.aborted)
       setMessage(
         ready
@@ -159,16 +163,27 @@ function ReaderLink() {
 }
 
 function Evidence({
+  owner,
   session,
   observation,
 }: {
+  owner: Approval;
   session: ApprovedSession;
   observation?: Observation | undefined;
 }) {
+  const source = calendarUrl(owner.id);
   return (
     <details>
       <summary>{observation ? "Inspect evidence" : "Organizer session details"}</summary>
       <dl>
+        {session.revision === owner.revision && (
+          <>
+            <dt>Previous approval</dt>
+            <dd>{owner.previous ?? "No earlier room"}</dd>
+            <dt>Last updated</dt>
+            <dd>{timestamp(owner.updated)}</dd>
+          </>
+        )}
         <dt>Session UID</dt>
         <dd>
           <code>{session.uid}</code>
@@ -210,7 +225,7 @@ function Evidence({
             )}
             <dt>Browser agents</dt>
             <dd>{observation.agents.join(" → ")}</dd>
-            <ReaderLink />
+            <ReaderLink demo={owner.id} />
             <dt>Scope</dt>
             <dd>
               Hosted calendar only. Personal calendars and the venue page were not checked.
@@ -258,7 +273,19 @@ function Consent({ prompt }: { prompt: Prompt }) {
   );
 }
 
-function SessionView({ session }: { session: ApprovedSession }) {
+function SessionView({
+  owner,
+  onSave,
+}: {
+  owner: Approval;
+  onSave: (next: Approval, message: string) => void;
+}) {
+  const session: ApprovedSession = {
+    ...workshop,
+    status: "approved",
+    revision: owner.revision,
+    room: owner.room,
+  };
   const [visitor, setVisitor] = useState<Provider | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -295,6 +322,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
         }),
       controller.signal,
       visitor,
+      owner.id,
     );
     if (!controller.signal.aborted) setState(result);
   }
@@ -305,6 +333,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
         <span>
           Revision <code>{goal.revision}</code>
         </span>
+        <RoomChange owner={owner} onSave={onSave} />
       </p>
       <h1 aria-live="polite">{headline(state)}</h1>
       <div className={styles.controls}>
@@ -317,7 +346,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
           {state.kind === "idle" ? "Check calendar" : "Check again"}
         </button>
       </div>
-      <CalendarRow room={goal.room} state={state} />
+      <CalendarRow source={calendarUrl(owner.id)} room={goal.room} state={state} />
       {error && (
         <p className={styles.notice} role="alert">
           {error}
@@ -332,7 +361,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
           <p>Ask the venue editor to update the calendar.</p>
         </section>
       )}
-      <Evidence session={goal} observation={observation} />
+      <Evidence owner={owner} session={goal} observation={observation} />
       <div className={styles.command}>
         <Settings
           current={visitor}
@@ -375,7 +404,30 @@ function SessionView({ session }: { session: ApprovedSession }) {
     </>
   );
 }
-export function Workspace({ session }: { session: ApprovedSession | null }) {
+export function Workspace({ initial }: { initial: Approval }) {
+  const [owner, setOwner] = useState(initial);
+  const [publishing, setPublishing] = useState(location.hash === "#publishers");
+  const [editor, setEditor] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    function navigate() {
+      setPublishing(location.hash === "#publishers");
+      setEditor(false);
+      setNotice("");
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  function onSave(next: Approval, message: string) {
+    if (publishing) {
+      history.replaceState(null, "", "#workspace");
+      setPublishing(false);
+      setEditor(false);
+    }
+    setOwner(next);
+    setNotice(message);
+  }
   return (
     <>
       <header>
@@ -386,18 +438,32 @@ export function Workspace({ session }: { session: ApprovedSession | null }) {
             </svg>
             Echo
           </span>
-          <a href="#workspace" aria-current="page">
+          <a href="#workspace" aria-current={!publishing ? "page" : undefined}>
             Workspace
           </a>
+          <a href="#publishers" aria-current={publishing ? "page" : undefined}>
+            Publishers
+          </a>
           <span className={styles.demo}>Demo event</span>
-          <span>Organizer</span>
+          <span>{editor && publishing ? "Venue editor" : "Organizer"}</span>
         </div>
       </header>
       <main id="workspace">
-        {session ? (
-          <SessionView session={session} />
+        {notice && (
+          <p role="status" className={styles.saved}>
+            {notice}
+          </p>
+        )}
+        {publishing ? (
+          <Publishers
+            owner={owner}
+            onSave={onSave}
+            onEditor={() => {
+              if (location.hash === "#publishers") setEditor(true);
+            }}
+          />
         ) : (
-          <h1>No approved session is available.</h1>
+          <SessionView key={owner.revision} owner={owner} onSave={onSave} />
         )}
       </main>
     </>

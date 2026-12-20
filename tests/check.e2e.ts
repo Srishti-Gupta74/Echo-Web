@@ -39,7 +39,11 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
   expect(requests).toHaveLength(0);
   await page.getByText("Allow once").click();
   await expect(page.getByRole("heading")).toHaveText("The calendar still lists A-101.");
-  expect(requests.map((request) => request.url())).toEqual([manifest, network, calendar]);
+  expect(requests.map((request) => request.url())).toEqual([
+    manifest,
+    network,
+    expect.stringMatching(/^http:\/\/127\.0\.0\.1:5174\/workshop\.ics\?demo=[0-9a-f]{64}$/),
+  ]);
   for (const request of requests) {
     expect(request.method()).toBe("GET");
     const headers = await request.allHeaders();
@@ -49,7 +53,10 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
   }
   await page.getByText("Inspect evidence").click();
   await expect(page.getByText("coordinator → schedule → calendar_reader")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Download/ })).toHaveAttribute("href", calendar);
+  await expect(page.getByRole("link", { name: /Download/ })).toHaveAttribute(
+    "href",
+    requests[2]?.url() ?? "",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true,
   );
@@ -61,14 +68,14 @@ test("allows one named peer read and exposes its evidence", async ({ page, conte
 });
 
 test("follows changed organizer and downloaded bytes", async ({ page }) => {
-  await page.route("**/session.json", async (route) => {
+  await page.route("**/session.json*", async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
       json: { ...(await response.json()), room: "C-301", revision: 13 },
     });
   });
-  await page.route(calendar, async (route) => {
+  await page.route(`${calendar}*`, async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace("A-101", "C-301") });
   });
@@ -109,7 +116,7 @@ test("rejects an unregistered action before the file read", async ({ page }) => 
 });
 
 test("an unavailable calendar cannot produce a mismatch", async ({ page }) => {
-  await page.route(calendar, (route) => route.fulfill({ status: 503 }));
+  await page.route(`${calendar}*`, (route) => route.fulfill({ status: 503 }));
   await ask(page);
   await page.getByText("Allow once").click();
   await expect(page.getByRole("alert")).toContainText("calendar is unavailable");
@@ -118,7 +125,7 @@ test("an unavailable calendar cannot produce a mismatch", async ({ page }) => {
 
 test("a changed release supersedes a completed download", async ({ page }) => {
   let revision = 12;
-  await page.route("**/session.json", async (route) => {
+  await page.route("**/session.json*", async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
@@ -135,16 +142,16 @@ test("a superseded request cannot replace the latest decision", async ({ page })
   const wait = new Promise<void>((resolve) => {
     resume = resolve;
   });
-  await page.route(calendar, async (route) => {
+  await page.route(`${calendar}*`, async (route) => {
     await wait;
     await route.continue();
   });
   await ask(page);
-  const pending = page.waitForRequest(calendar);
+  const pending = page.waitForRequest((req) => req.url().startsWith(`${calendar}?demo=`));
   await page.getByText("Allow once").click();
   await pending;
   const aborted = page.waitForEvent("requestfailed", {
-    predicate: (request) => request.url() === calendar,
+    predicate: (request) => request.url().startsWith(`${calendar}?demo=`),
   });
   await page.getByText("Check again").click();
   resume();

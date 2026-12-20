@@ -1,0 +1,94 @@
+.select {
+  display: block;
+  font: inherit;
+  width: 100%;
+  background: white;
+  color: inherit;
+  margin: 0.5rem 0 1rem;
+  padding: 0.7rem;
+  border: 1px solid #788694;
+  border-radius: 0.3rem;
+}
+.check,
+.actions,
+.links {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.actions {
+  justify-content: flex-end;
+  margin-top: 1.4rem;
+}
+.actions a {
+  margin-right: auto;
+}
+.actions button,
+.channel button {
+  font-size: 1rem;
+}
+.delta {
+  font:
+    2rem Consolas,
+    monospace;
+}
+.panel p {
+  font-size: 1.1rem;
+  line-height: 1.55;
+  max-width: 47rem;
+}
+.panel h2 {
+  font-size: 1.4rem;
+  margin: 2rem 0 0.5rem;
+  letter-spacing: -0.02em;
+}
+.panel p + button,
+.panel > small {
+  margin-top: 1rem;
+}
+.panel small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+.links {
+  gap: 1.4rem;
+  margin: 1rem 0;
+  font-weight: 600;
+}
+.channel {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 10rem;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1rem 1.25rem;
+  background: white;
+  border-top: 1px solid var(--rule);
+  font-size: 1.15rem;
+}
+.channel code {
+  font-size: 1.65rem;
+}
+.success {
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 1rem;
+}
+@media (max-width: 48rem) {
+  .channel {
+    grid-template-columns: 1fr auto;
+    gap: 0.8rem;
+  }
+  .channel small {
+    font-size: 0.85rem;
+  }
+  .channel button {
+    font-size: 0.9rem;
+    padding: 0.3rem 0.6rem;
+  }
+  .actions {
+    gap: 0.65rem;
+  }
+}

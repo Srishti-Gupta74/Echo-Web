@@ -1,3 +1,4 @@
+import { scoped } from "../../publication";
 import { venue } from "./networks";
 
 export function matchesReader(event: MessageEvent, reader: Window, id: string) {
@@ -9,9 +10,18 @@ export function matchesReader(event: MessageEvent, reader: Window, id: string) {
   );
 }
 
-export function openReader(signal: AbortSignal): Promise<boolean> {
+export function openReader(signal: AbortSignal, demo?: string): Promise<boolean> {
   const id = crypto.randomUUID();
-  const popup = window.open(`${venue}/#${id}`, "_blank", "popup,width=640,height=660");
+  let popup: Window | null;
+  try {
+    popup = window.open(
+      `${venue}${scoped("/", demo)}#${id}`,
+      "_blank",
+      "popup,width=760,height=780",
+    );
+  } catch {
+    return Promise.resolve(false);
+  }
   if (!popup) return Promise.resolve(false);
   const reader = popup;
   return new Promise((resolve) => {
