@@ -63,6 +63,7 @@ export const edit = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("release"),
     channel,
+    delay: z.literal(15).optional(),
     version,
     room: assignment,
     available: z.boolean(),

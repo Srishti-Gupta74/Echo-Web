@@ -149,7 +149,43 @@ test("the venue can publish local names without expanding organizer permissions"
   const html = await (await request.get(path(`${sites.venue}/`))).text();
   expect(html).toContain('id="room">Upper Auditorium</strong>');
   const catalog = await (await request.get(path(`${sites.venue}/rooms.json`))).json();
-  expect(catalog.aliases).toContainEqual(
+  expect(catalog.catalog.aliases).toContainEqual(
     expect.objectContaining({ name: room, room: "B-204" }),
   );
+});
+
+test("a scheduled release keeps serving the previous edition until its deadline", async ({
+  request,
+}) => {
+  const { owner, status, publish, path } = await session(request);
+  const before = await status();
+  const release = {
+    operation: "release",
+    channel: "calendar",
+    version: before.calendar.version,
+    room: "C-301",
+    available: true,
+    delay: 15,
+  };
+  const url = calendarUrl(owner.id);
+  const previous = await (await request.get(url)).text();
+  expect((await publish(release)).status()).toBe(200);
+  const recorded = await status();
+  expect(recorded.calendar.room).toBe("C-301");
+  expect(await (await request.get(url)).text()).toBe(previous);
+  expect((await (await request.get(path(`${sites.venue}/rooms.json`))).json()).calendar).toBe(
+    recorded.calendar.published,
+  );
+  expect(
+    (await publish({ ...release, version: recorded.calendar.version, room: "D-402" })).status(),
+  ).toBe(409);
+  await expect
+    .poll(async () => (await request.get(url)).text(), {
+      timeout: 22000,
+      intervals: [13000, 1000],
+    })
+    .toContain("LOCATION:C-301");
+  expect(
+    (await (await request.get(path(`${sites.venue}/rooms.json`))).json()).calendar,
+  ).toBeNull();
 });

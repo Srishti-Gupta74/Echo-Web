@@ -48,13 +48,19 @@ export class Ledger {
   private seed(channel: Publication) {
     this.append(channel, first[channel], defaults[channel], true);
   }
-  private append(channel: Publication, version: number, room: string, available: boolean) {
+  private append(
+    channel: Publication,
+    version: number,
+    room: string,
+    available: boolean,
+    delay = 0,
+  ) {
     this.sql.exec(
       "INSERT INTO releases VALUES (?,?,?,?,?)",
       channel,
       version,
       room,
-      new Date().toISOString(),
+      new Date(Date.now() + delay * 1000).toISOString(),
       Number(available),
     );
   }
@@ -66,8 +72,9 @@ export class Ledger {
       )
       .toArray();
   }
-  latest(channel: Publication) {
-    const row = this.recent(channel)[0];
+  latest(channel: Publication, publicRead = false) {
+    const [head, prior] = this.recent(channel);
+    const row = publicRead && head && Date.parse(head.published) > Date.now() ? prior : head;
     if (!row) throw new Problem(404);
     return {
       version: row.version,
@@ -104,14 +111,20 @@ export class Ledger {
     room: string,
     available: boolean,
     reset = false,
+    delay = 0,
   ) {
     const current = this.latest(channel);
     if (current.version !== version) throw new Problem(409);
     const allowed =
       channel === "approval" ? this.profile.catalog : publicationNames(this.profile.catalog);
     if (!allowed.includes(room)) throw new Problem(422);
+    if (
+      delay &&
+      (!available || !current.available || Date.parse(current.published) > Date.now())
+    )
+      throw new Problem(409);
     if (reset || current.room !== room || current.available !== available)
-      this.append(channel, version + 1, room, available);
+      this.append(channel, version + 1, room, available, delay);
   }
   commit(change: Edit) {
     return this.state.storage.transactionSync(() => {
@@ -120,7 +133,14 @@ export class Ledger {
       } else if (this.authority === "organizer" && change.operation === "restore") {
         this.update("approval", change.revision, defaults.approval, true, true);
       } else if (this.authority === "venue" && change.operation === "release") {
-        this.update(change.channel, change.version, change.room, change.available);
+        this.update(
+          change.channel,
+          change.version,
+          change.room,
+          change.available,
+          false,
+          change.delay,
+        );
       } else if (this.authority === "venue" && change.operation === "reset") {
         // Advance both versions even when the rooms match so old tabs cannot publish after reset.
         this.update("page", change.page, defaults.page, true, true);

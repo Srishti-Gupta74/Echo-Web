@@ -13,9 +13,19 @@ export class Venue extends Publisher {
   }
   read(path: string) {
     const { workshop, publisher } = this.ledger.profile;
-    if (path === "/rooms.json") return Response.json(venueCatalog(this.ledger.profile.catalog));
+    if (path === "/rooms.json") {
+      const pending = (channel: "page" | "calendar") => {
+        const release = this.ledger.latest(channel);
+        return Date.parse(release.published) > Date.now() ? release.published : null;
+      };
+      return Response.json({
+        catalog: venueCatalog(this.ledger.profile.catalog),
+        page: pending("page"),
+        calendar: pending("calendar"),
+      });
+    }
     const calendar = path === publisher.calendar;
-    const current = this.ledger.latest(calendar ? "calendar" : "page");
+    const current = this.ledger.latest(calendar ? "calendar" : "page", true);
     if (!current.available) return new Response(null, { status: 503 });
     if (calendar)
       return new Response(serialize(current, workshop), {
