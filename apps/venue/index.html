@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Calendar reader · Demo venue</title>
+    <link rel="stylesheet" href="/reader.css" />
+  </head>
+  <body>
+    <main>
+      <p>Demo venue · Read only</p>
+      <h1>Calendar reader</h1>
+      <p>Inspect the public workshop file independently. This reader has no access to the organizer’s approved room.</p>
+      <a href="/workshop.ics">Download .ics ↗</a>
+      <form>
+        <label for="command">Ask about the calendar</label>
+        <input id="command" data-agent-check="input" required maxlength="500" placeholder="What room is in the file?" />
+        <button type="submit" data-agent-check="send">Read calendar</button>
+      </form>
+      <output aria-live="polite"></output>
+      <small>Local interpreter · Scripted, no key</small>
+    </main>
+    <script type="module" src="/reader.ts"></script>
+  </body>
+</html>

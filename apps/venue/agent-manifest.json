@@ -10,7 +10,6 @@
   "llm_router": {
     "base_url": "http://127.0.0.1:5174/api/v1",
     "model": "echo-local",
-    "byok_router": "https://api.otari.ai/api/v1",
     "mock": true
   },
   "peer_policy": {

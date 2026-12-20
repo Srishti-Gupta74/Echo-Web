@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { openReader } from "./bridge";
 import { checkRoom, type Outcome } from "./check";
 import { source, venue } from "./networks";
 import type { Provider } from "./provider";
@@ -26,13 +27,23 @@ function headline(state: State) {
     case "unknown":
       return "The room couldn’t be verified.";
     case "local":
-      return `The approved room is ${state.goal.room}.`;
+      return (
+        <>
+          The approved room is <span>{state.goal.room}.</span>
+        </>
+      );
     case "observed": {
       const value = state.comparison;
       if (value.result === "unknown") return "The room couldn’t be verified.";
-      return value.result === "matches"
-        ? `The calendar matches ${value.event.room}.`
-        : `The calendar still lists ${value.event.room}.`;
+      return value.result === "matches" ? (
+        <>
+          The calendar matches <span>{value.event.room}.</span>
+        </>
+      ) : (
+        <>
+          The calendar still lists <span>{value.event.room}.</span>
+        </>
+      );
     }
   }
 }
@@ -114,6 +125,39 @@ function CalendarRow({ room, state }: { room: string; state: State }) {
   );
 }
 
+function ReaderLink() {
+  const [message, setMessage] = useState("");
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => current.current?.abort(), []);
+  async function open() {
+    current.current?.abort();
+    const pending = new AbortController();
+    current.current = pending;
+    setMessage("Opening…");
+    const ready = await openReader(pending.signal);
+    if (!pending.signal.aborted)
+      setMessage(
+        ready
+          ? "Read-only window connected."
+          : "Window unavailable. Download the calendar directly.",
+      );
+  }
+  return (
+    <>
+      <dt>Independent check</dt>
+      <dd>
+        Open a read-only window at <code>{venue}</code> with a one-time connection ID.
+        <div>
+          <button type="button" className={styles.settings} onClick={open}>
+            Open venue reader
+          </button>{" "}
+          <span role="status">{message}</span>
+        </div>
+      </dd>
+    </>
+  );
+}
+
 function Evidence({
   session,
   observation,
@@ -166,6 +210,7 @@ function Evidence({
             )}
             <dt>Browser agents</dt>
             <dd>{observation.agents.join(" → ")}</dd>
+            <ReaderLink />
             <dt>Scope</dt>
             <dd>
               Hosted calendar only. Personal calendars and the venue page were not checked.
@@ -181,7 +226,7 @@ type Prompt = { goal: ApprovedSession; answer: (allow: boolean) => void };
 
 function Consent({ prompt }: { prompt: Prompt }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
@@ -265,7 +310,7 @@ function SessionView({ session }: { session: ApprovedSession }) {
       <div className={styles.controls}>
         <p className={styles.room}>
           Approved room <code>{goal.room}</code>
-          {observation && <span> · Checked at {observation.at.slice(11, 19)} UTC</span>}
+          {observation && <span>Checked at {observation.at.slice(11, 19)} UTC</span>}
         </p>
         <button type="button" onClick={() => start("Check the workshop calendar.")}>
           <span aria-hidden="true">↻</span>{" "}

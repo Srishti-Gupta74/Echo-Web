@@ -115,7 +115,7 @@ export async function checkRoom(
       throw new CheckError("The observation expired. Check again.");
     return observation;
   } catch (error) {
-    if (decision === false && goal) return { kind: "declined", goal };
+    if (!signal.aborted && decision === false && goal) return { kind: "declined", goal };
     const cause = failure ?? error;
     return {
       kind: "unknown",

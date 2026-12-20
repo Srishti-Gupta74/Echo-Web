@@ -29,6 +29,10 @@ it("decodes folded lines and escaped text", () => {
 
 it.each([
   "invalid",
+  file.replace("END:VEVENT", "END:VTODO"),
+  file.replace("090000Z", "090000ZX"),
+  file.replace("DTSTART:20270108T090000Z", "DTSTART:20270108T086000Z"),
+  file.replace("DTSTAMP:20261220", "DTSTAMP:20260229"),
   "<html>Unavailable</html>",
   file.replace("workshop-42", "other"),
   file.replace("090000Z", "090001Z"),

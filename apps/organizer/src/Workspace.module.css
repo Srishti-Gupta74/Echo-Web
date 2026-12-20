@@ -93,7 +93,12 @@ main {
 code {
   font-family: Consolas, "Courier New", monospace;
 }
+h1 span {
+  display: inline-block;
+  max-width: 100%;
+}
 h1 {
+  text-wrap: balance;
   font-size: clamp(2rem, 4.4vw, 3.25rem);
   line-height: 1.12;
   margin: 1.25rem 0 0.75rem;
@@ -286,6 +291,10 @@ dt {
   margin-bottom: 1.8rem;
   flex-wrap: wrap;
 }
+.room span::before {
+  content: "·";
+  margin-right: 0.75rem;
+}
 .room span {
   margin-left: 0.75rem;
   display: inline-block;
@@ -428,6 +437,9 @@ dialog p {
   }
   .command > :where(form) span {
     display: none;
+  }
+  .room span::before {
+    content: none;
   }
   .room span {
     margin: 0.3rem 0 0;

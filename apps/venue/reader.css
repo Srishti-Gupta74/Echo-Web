@@ -1,0 +1,63 @@
+body {
+  font:
+    1.1rem / 1.5 "Segoe UI",
+    Arial,
+    sans-serif;
+  color: #101318;
+  background: #f2f5f9;
+  margin: 0;
+}
+main {
+  max-width: 36rem;
+  padding: clamp(1rem, 5vw, 3rem);
+  margin: auto;
+}
+h1 {
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  margin: 0;
+}
+a {
+  color: #11564d;
+  text-underline-offset: 0.2em;
+}
+form {
+  display: grid;
+  gap: 0.7rem;
+  margin: 1.5rem 0 1rem;
+}
+button,
+input {
+  font: inherit;
+  padding: 0.65rem;
+  border-radius: 0.35rem;
+  border: 1px solid #78828a;
+  min-width: 0;
+}
+button {
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+  background: #11564d;
+}
+:focus-visible {
+  outline: 3px solid #11564d;
+  outline-offset: 3px;
+}
+output {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    1rem / 1.6 Consolas,
+    monospace;
+}
+output:not(:empty) {
+  background: white;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border-left: 3px solid #11564d;
+}
+small {
+  color: #505963;
+}

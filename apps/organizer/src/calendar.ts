@@ -25,12 +25,50 @@ function instant(event: ICAL.Component, name: string) {
   return value.toString();
 }
 
+// ical.js can normalize malformed dates and mismatched component endings.
+function supportedEnvelope(bytes: string) {
+  const lines = bytes
+    .replace(/\r?\n[ \t]/g, "")
+    .replace(/\r?\n$/, "")
+    .split(/\r?\n/);
+  if (
+    lines.shift()?.toUpperCase() !== "BEGIN:VCALENDAR" ||
+    lines.pop()?.toUpperCase() !== "END:VCALENDAR"
+  )
+    return false;
+  let inEvent = false;
+  for (const line of lines) {
+    const upper = line.toUpperCase();
+    if (upper === "BEGIN:VEVENT" && !inEvent) {
+      inEvent = true;
+      continue;
+    }
+    if (upper === "END:VEVENT" && inEvent) {
+      inEvent = false;
+      continue;
+    }
+    if (!/^[\w-]+[:;]/.test(line) || /^(BEGIN|END)[:;]/i.test(line)) return false;
+    if (/^(DTSTAMP|DTSTART|DTEND)[:;]/i.test(line)) {
+      const parts =
+        /^(?:DTSTAMP|DTSTART|DTEND)(?:;VALUE=DATE-TIME)?:(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/i.exec(
+          line,
+        );
+      if (!inEvent || !parts) return false;
+      const [, year, month, day, hour, minute, second] = parts;
+      const timestamp = `${year}-${month}-${day}T${hour}:${minute}:${second}.000Z`;
+      if (new Date(timestamp).toISOString() !== timestamp) return false;
+    }
+  }
+  return !inEvent;
+}
+
 export function compareCalendar(bytes: string, goal: ApprovedSession): Comparison {
   const invalid: Comparison = {
     result: "unknown",
     reason: "The file isn’t a supported iCalendar document.",
   };
   try {
+    if (!supportedEnvelope(bytes)) return invalid;
     const calendar = ICAL.Component.fromString(bytes);
     if (
       calendar.name !== "vcalendar" ||

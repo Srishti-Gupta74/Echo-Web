@@ -75,7 +75,7 @@ export async function loadNetwork(url: string, signal: AbortSignal) {
       llm_router: z.object({
         base_url: local ? z.literal(`${base}/api/v1`) : z.url(),
         model: description,
-        byok_router: z.url(),
+        byok_router: z.url().optional(),
         mock: z.boolean(),
       }),
       peer_policy: z.strictObject({ mode: z.literal("closed") }),

@@ -28,6 +28,7 @@ test("declining blocks all discovery and file traffic", async ({ page }) => {
   await page.getByRole("button", { name: "Decline" }).press("Enter");
   await expect(page.getByRole("heading")).toHaveText("The venue was not contacted.");
   expect(requests).toHaveLength(0);
+  await expect(page.getByRole("textbox", { name: /Ask Echo/ })).toBeFocused();
   await expect(page.getByRole("link", { name: /Download/ })).toHaveCount(0);
 });
 
