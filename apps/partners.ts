@@ -1,6 +1,7 @@
 import { sites } from "./publication";
 export const partners = [
   { origin: sites.venue, label: "Northbridge", access: "editor" },
+  { origin: "http://127.0.0.1:5175", label: "Riverside", access: "read-only" },
 ] as const;
 export type Partner = (typeof partners)[number];
 export const primary = partners[0];

@@ -13,6 +13,10 @@ export default defineConfig({
       : [
           { command: "npm run dev:organizer", url: `${baseURL}/session.json` },
           { command: "npm run dev:venue", url: "http://127.0.0.1:5174/publication.json" },
+          {
+            command: "node scripts/serve.mjs riverside",
+            url: "http://127.0.0.1:5175/publication.json",
+          },
         ],
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },

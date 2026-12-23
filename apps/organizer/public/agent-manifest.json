@@ -16,7 +16,7 @@
   "peer_policy": {
     "mode": "closed"
   },
-  "allowed_peers": ["http://127.0.0.1:5174"],
+  "allowed_peers": ["http://127.0.0.1:5174", "http://127.0.0.1:5175"],
   "actions": {
     "agentTools": ["read_session"]
   }

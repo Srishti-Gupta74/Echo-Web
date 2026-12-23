@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const sites = { organizer: 5173, venue: 5174 };
+const sites = { organizer: 5173, venue: 5174, riverside: 5175 };
 const selected = process.argv[2];
 if (selected && !Object.hasOwn(sites, selected)) throw new Error("Unknown service");
 const children = [];
