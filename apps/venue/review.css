@@ -1,0 +1,100 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #11191c;
+  background: #f2f6f9;
+  font:
+    16px / 1.5 system-ui,
+    sans-serif;
+}
+header,
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  font-weight: 700;
+  border-bottom: 1px solid #bbc9cd;
+  background: white;
+  padding: 16px 6%;
+}
+span,
+p {
+  color: #46585d;
+  font-weight: 400;
+}
+main {
+  width: min(88%, 640px);
+  margin: 32px auto;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: clamp(28px, 6vw, 42px);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  margin: 12px 0;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+}
+section {
+  background: white;
+  padding: 20px;
+  border-block: 1px solid #bcc9d0;
+}
+#rooms {
+  font: 600 clamp(22px, 6vw, 34px) monospace;
+  margin: 16px 0;
+  border-left: 4px solid #aa5b00;
+  padding-left: 12px;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 20px;
+}
+dt {
+  color: #495559;
+}
+dd {
+  margin: 0;
+  font: 15px / 1.5 monospace;
+}
+footer {
+  margin-top: 20px;
+}
+button {
+  background: white;
+  color: inherit;
+  border: 1px solid #46605d;
+  border-radius: 5px;
+  font: 600 16px system-ui;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+#approve,
+#done {
+  background: #125348;
+  color: white;
+}
+button:focus-visible {
+  outline: 3px solid #207fbd;
+  outline-offset: 4px;
+}
+@media (max-width: 520px) {
+  dl {
+    display: block;
+  }
+  dd {
+    margin-bottom: 10px;
+  }
+  button {
+    width: 100%;
+  }
+}

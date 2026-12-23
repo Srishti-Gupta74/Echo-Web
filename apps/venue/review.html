@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Calendar review · Northbridge</title>
+<link rel="stylesheet" href="/review.css"/>
+</head>
+<body>
+<header>Northbridge University <span>Demo venue</span></header>
+<main>
+<p>Venue editor · Calendar file</p>
+<h1>Review correction</h1>
+<p role="status" id="message">Connecting to the organizer…</p>
+<section hidden id="effect">
+<h2 id="title">Workshop</h2>
+<div id="rooms"></div>
+<dl id="details"></dl>
+<p>This updates one hosted file. The venue page and previously imported calendars stay unchanged.</p>
+</section>
+<footer>
+<button type="button" id="decline" hidden>Decline</button>
+<button type="button" id="approve" hidden>Approve and publish</button>
+<button type="button" id="done" hidden>Return to Echo</button>
+</footer>
+</main>
+<script type="module" src="/review.ts"></script>
+</body>
+</html>
