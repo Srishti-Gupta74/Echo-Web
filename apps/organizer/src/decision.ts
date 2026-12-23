@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { catalogSchema, resolveRoom } from "../../catalog";
-import { type Channel, rooms } from "../../publication";
+import { type Effect, effect, reviewPolicy } from "../../correction";
+import { type Channel, calendarUrl, rooms } from "../../publication";
 import type { Comparison, EventFields } from "./calendar";
 import type { ApprovedSession } from "./session";
 
 const deadline = z.iso.datetime().nullable();
 export const policySchema = z.strictObject({
+  review: reviewPolicy.optional(),
   catalog: catalogSchema,
   page: deadline,
   calendar: deadline,
@@ -119,4 +121,27 @@ export function evaluate(e: Evidence, now: number, age = maxAge) {
         ? ("partial" as const)
         : ("differs" as const);
   return { rows, result };
+}
+
+export function propose(e: Evidence, demo: string, now: number): Effect | null {
+  const policy = e.policy;
+  if (!policy?.review || policy.calendar !== null) return null;
+  const row = evaluate(e, now).rows.find((r) => r.channel === "calendar");
+  if (row?.result !== "differs" || !row.event || row.reading?.url !== calendarUrl(demo))
+    return null;
+  const { uid, startUtc, endUtc, revision, room } = e.goal;
+  return (
+    effect.safeParse({
+      demo,
+      uid,
+      startUtc,
+      endUtc,
+      revision,
+      version: row.event.version,
+      catalog: policy.catalog.version,
+      policy: policy.review,
+      before: row.event.room,
+      after: room,
+    }).data ?? null
+  );
 }

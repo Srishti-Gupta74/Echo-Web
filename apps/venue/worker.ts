@@ -1,4 +1,5 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { permission } from "../correction";
 import { Publisher, service } from "../http";
 import manifest from "./agent-manifest.json";
 import links from "./links.json";
@@ -19,6 +20,7 @@ export class Venue extends Publisher {
         return Date.parse(release.published) > Date.now() ? release.published : null;
       };
       return Response.json({
+        review: permission,
         catalog: venueCatalog(this.ledger.profile.catalog),
         page: pending("page"),
         calendar: pending("calendar"),

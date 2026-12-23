@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
-import { type Channel, event, rooms } from "../../publication";
+import { permission } from "../../correction";
+import { type Channel, calendarUrl, event, rooms } from "../../publication";
 import { venueCatalog } from "../../venue/rooms";
-import { type Evidence, evaluate, type Reading } from "./decision";
+import { type Evidence, evaluate, propose, type Reading } from "./decision";
 
 const goal = { ...event, status: "approved" as const };
 const policy = { catalog: venueCatalog(rooms), page: null, calendar: null };
@@ -72,4 +73,20 @@ it("time alone cannot establish delivery", () => {
       check({ ...next, readings: [fresh, read("calendar", room, 11000)] }, 11001).result,
     ).toBe(room === goal.room ? "matches" : "differs");
   }
+});
+
+it("offers review only for a fresh scoped calendar mismatch with explicit permission", () => {
+  const demo = "b".repeat(64);
+  const file = { ...read("calendar", "A-101"), url: calendarUrl(demo) };
+  const e = { ...base, readings: [page, file], policy: { ...policy, review: permission } };
+  expect(propose(e, demo, 1200)).toMatchObject({ version: 9, before: "A-101", after: "B-204" });
+  for (const delta of [
+    { policy },
+    { latest: null },
+    { readings: [page, calendar] },
+    { readings: [page, { ...read("calendar", "East Wing"), url: file.url }] },
+  ])
+    expect(propose({ ...e, ...delta }, demo, 1200)).toBeNull();
+  expect(propose(e, demo, 32000)).toBeNull();
+  expect(propose(e, "c".repeat(64), 1200)).toBeNull();
 });
