@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { networkFor, type Partner, partners, primary } from "../../partners";
 import { sites } from "../../publication";
 import { CheckError, readJson } from "./transport";
 export const venue = sites.venue;
@@ -53,11 +54,16 @@ const peerTools = z.tuple([
   action(`website_${sites.action}`),
 ]);
 
-export async function loadNetwork(url: string, signal: AbortSignal) {
+export async function loadNetwork(
+  url: string,
+  signal: AbortSignal,
+  partner: Partner = primary,
+) {
+  const selected = networkFor(partner);
   const local = url === `${location.origin}/echo`;
-  if (!local && url !== peer)
+  if (!local && url !== selected)
     throw new CheckError("The requested venue or network is not allowed.");
-  const base = local ? location.origin : venue;
+  const base = local ? location.origin : partner.origin;
   const name = local ? "echo" : sites.network;
   const front = local ? "coordinator" : sites.reader;
   const actionName = local ? "read_session" : sites.action;
@@ -78,7 +84,14 @@ export async function loadNetwork(url: string, signal: AbortSignal) {
         mock: z.boolean(),
       }),
       peer_policy: z.strictObject({ mode: z.literal("closed") }),
-      allowed_peers: local ? z.tuple([z.literal(venue)]) : z.tuple([]),
+      allowed_peers: local
+        ? z
+            .array(z.string())
+            .refine(
+              (origins) =>
+                JSON.stringify(origins) === JSON.stringify(partners.map((p) => p.origin)),
+            )
+        : z.tuple([]),
       actions: z.strictObject({ agentTools: z.tuple([z.literal(actionName)]) }),
     })
     .safeParse(await readJson(`${base}/agent-manifest.json`, signal));
@@ -96,5 +109,6 @@ export async function loadNetwork(url: string, signal: AbortSignal) {
     .safeParse(await readJson(`${base}/${manifest.data.networks[0].hocon}`, signal));
   if (!config.success)
     throw new CheckError("The agent definition is invalid or requests an unsupported action.");
+  if (local) config.data.tools[0].tools = ["schedule", selected];
   return { base, name, front, actionName, manifest: manifest.data, config: config.data, local };
 }

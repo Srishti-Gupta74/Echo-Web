@@ -2,6 +2,7 @@ import { z } from "zod";
 import { effect, type Operation, outcome, type Proposal, sameReview } from "../correction";
 import { type Evidence, evaluate, policySchema } from "../organizer/src/decision";
 import { label, release } from "../organizer/src/session";
+import { registered } from "../partners";
 import { channel, sites } from "../publication";
 
 const time = z.int().nonnegative();
@@ -110,7 +111,7 @@ export function receipt(
   const readings = data.readings.map((r) => {
     const url = new URL(r.url);
     if (
-      url.origin !== sites.venue ||
+      !registered(url.origin) ||
       url.pathname !== (r.channel === "calendar" ? sites.calendar : "/")
     )
       throw Error();

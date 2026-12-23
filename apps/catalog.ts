@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sites } from "./publication";
+import { registered } from "./partners";
 
 const name = z
   .string()
@@ -10,7 +10,7 @@ const name = z
 const stamp = z.iso.datetime();
 export const catalogSchema = z
   .strictObject({
-    origin: z.literal(sites.venue),
+    origin: z.string().refine(registered),
     version: z.int().positive(),
     rooms: z.array(name).min(1).max(100),
     aliases: z.array(z.strictObject({ name, room: name, from: stamp, until: stamp })).max(200),
