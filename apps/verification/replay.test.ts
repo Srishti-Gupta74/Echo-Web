@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { permission } from "../correction";
 import workshop from "../organizer/src/workshop.json";
 import { calendarUrl, event, rooms } from "../publication";
 import { venueCatalog } from "../venue/rooms";
@@ -52,4 +53,30 @@ it("recomputes the recorded verdict without location queries or network", () => 
   } finally {
     spy.mockRestore();
   }
+});
+
+it("keeps the reviewed effect and lookup while removing full identifiers", () => {
+  const review = {
+    id: crypto.randomUUID(),
+    expires: 50,
+    change: {
+      demo,
+      uid,
+      startUtc,
+      endUtc,
+      revision: 12,
+      version: 7,
+      before: "A-101",
+      after: "B-204",
+      catalog: 3,
+      policy: permission,
+    },
+  };
+  const item = receipt(data, "direct", crypto.randomUUID(), [
+    { review, reply: null, lookup: { review, status: "committed", edition: 8, at: 20 } },
+  ]);
+  expect(item.history[0]?.lookup?.edition).toBe(8);
+  expect(JSON.stringify(item)).not.toContain(review.id);
+  expect(JSON.stringify(item)).not.toContain(demo);
+  expect(replay(item).agrees).toBe(true);
 });

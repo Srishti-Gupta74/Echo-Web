@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { effect, type Operation, outcome, type Proposal, sameReview } from "../correction";
 import { type Evidence, evaluate, policySchema } from "../organizer/src/decision";
 import { label, release } from "../organizer/src/session";
 import { channel, sites } from "../publication";
@@ -42,8 +43,46 @@ const decision = z.strictObject({
     )
     .max(2),
 });
+
+const observationStatus = z
+  .strictObject({ at: time, status: outcome, edition: time.nullable() })
+  .nullable();
+const history = z.strictObject({
+  ref: z.string().regex(/^[0-9a-f]{8}$/),
+  change: z
+    .object({
+      uid: label,
+      revision: time,
+      version: time,
+      before: label,
+      after: label,
+      catalog: time,
+      policy: effect.shape.policy,
+    })
+    .strict(),
+  expires: time,
+  reply: observationStatus,
+  lookup: observationStatus,
+});
+type Trail = { review: Proposal; reply: Operation | null; lookup: Operation | null };
+function redact({ review, reply, lookup }: Trail) {
+  const { uid, revision, version, before, after, catalog, policy } = review.change;
+  function response(op: Operation | null) {
+    if (!op) return null;
+    if (!sameReview(op.review, review)) throw Error();
+    return { at: op.at, status: op.status, edition: op.edition };
+  }
+  return {
+    ref: review.id.slice(0, 8),
+    change: { uid, revision, version, before, after, catalog, policy },
+    expires: review.expires,
+    reply: response(reply),
+    lookup: response(lookup),
+  };
+}
 const format = z.strictObject({
   schema: z.literal(1),
+  history: z.array(history).max(5).default([]),
   check: z.uuidv4(),
   clock: time,
   reader: z.enum(["direct", "delegated"]),
@@ -66,6 +105,7 @@ export function receipt(
   data: Evidence,
   reader: "direct" | "delegated",
   check = crypto.randomUUID(),
+  trail: Trail[] = [],
 ) {
   const readings = data.readings.map((r) => {
     const url = new URL(r.url);
@@ -79,6 +119,7 @@ export function receipt(
   const safe = evidence.parse({ ...data, readings });
   return format.parse({
     schema: 1,
+    history: trail.slice(0, 5).map(redact),
     check,
     clock: data.completed,
     reader,
