@@ -1,8 +1,9 @@
 import { modelClient } from "../organizer/src/model";
-import { loadNetwork, peer } from "../organizer/src/networks";
+import { loadNetwork } from "../organizer/src/networks";
 import { createRunner } from "../organizer/src/runtime";
 import { readText } from "../organizer/src/transport";
-import { calendarUrl, demoId, sites } from "../publication";
+import { networkFor, partners } from "../partners";
+import { demoId, scoped, sites } from "../publication";
 
 const form = document.querySelector("form");
 const command = document.querySelector("input");
@@ -11,7 +12,9 @@ if (!form || !command || !output) throw new Error("Missing calendar controls");
 
 const raw = new URLSearchParams(location.search).get("demo");
 const demo = raw === null ? undefined : demoId.safeParse(raw).data;
-const source = calendarUrl(demo);
+const publisher = partners.find((p) => p.origin === location.origin);
+if (!publisher) throw Error();
+const source = scoped(publisher.origin + sites.calendar, demo);
 
 const id = location.hash.slice(1);
 if (window.opener && /^[a-f0-9-]{36}$/.test(id)) {
@@ -29,7 +32,7 @@ form.onsubmit = async (event) => {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30000)]);
   output.textContent = "Reading the file…";
   try {
-    const site = await loadNetwork(peer, signal);
+    const site = await loadNetwork(networkFor(publisher), signal, publisher);
     const router = site.manifest.llm_router;
     const run = await createRunner({
       signal,

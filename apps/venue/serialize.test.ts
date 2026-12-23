@@ -22,3 +22,13 @@ it("preserves identity and escapes folded calendar text", () => {
   expect(item?.getFirstPropertyValue("sequence")).toBe(7);
   expect(item?.getFirstPropertyValue("dtstamp")?.toString()).toBe("2026-12-20T08:30:00Z");
 });
+
+it("can identify the publisher while preserving session identity", () => {
+  const file = serialize(
+    { version: 1, room: "West Hall", published: new Date(0).toISOString(), available: true },
+    undefined,
+    "-//Forum//EN",
+  );
+  expect(file).toContain("PRODID:-//Forum//EN");
+  expect(file).toContain("UID:workshop-42@festival.example");
+});

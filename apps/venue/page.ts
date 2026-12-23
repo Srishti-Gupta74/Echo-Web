@@ -3,7 +3,7 @@ import type {
   Response as WorkerResponse,
 } from "@cloudflare/workers-types";
 import { z } from "zod";
-import { calendarUrl, edition } from "../publication";
+import { edition, scoped, sites } from "../publication";
 
 declare const HTMLRewriter: typeof Rewriter;
 
@@ -16,7 +16,12 @@ const page = edition.extend({
   startUtc: z.iso.datetime(),
   endUtc: z.iso.datetime(),
 });
-export async function renderPage(shell: Response, publication: Response, id?: string) {
+export async function renderPage(
+  shell: Response,
+  publication: Response,
+  id?: string,
+  origin: string = sites.venue,
+) {
   const html = new HTMLRewriter();
   const remove = (selector: string) =>
     html.on(selector, {
@@ -36,7 +41,7 @@ export async function renderPage(shell: Response, publication: Response, id?: st
   } else {
     html.on("a[download]", {
       element(node) {
-        node.setAttribute("href", calendarUrl(id));
+        node.setAttribute("href", scoped(origin + sites.calendar, id));
       },
     });
     if (!publication.ok) {
