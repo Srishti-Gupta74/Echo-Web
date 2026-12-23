@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Workshop directory · Riverside Arts Centre</title>
+<link rel="stylesheet" href="/reader.css">
+</head>
+<body>
+<header><div class="wrap bar"><a class="brand" href="#event">Riverside Arts Centre</a>
+<nav aria-label="Event"><a href="#calendar">Calendar</a><a href="#contact">Contact</a></nav></div></header>
+<main class="wrap" id="event">
+<p class="label">Visiting programme · Read-only directory</p>
+<p id="loading" role="status">Loading programme…</p>
+<article hidden>
+<div><p id="forum"></p><h1 id="title">Workshop</h1><p id="abstract"></p>
+<a class="download" href="/workshop.ics" download>Download calendar ↓</a></div>
+<section class="ticket" aria-label="Workshop details">
+<div><p class="label">Workshop room</p><strong id="room"></strong><p id="date"></p><p id="time"><time id="start"></time> – <time id="end"></time> UTC</p></div>
+</section>
+</article>
+<section class="row" id="contact"><h2>Publication desk</h2><div>
+<p>Bring the workshop title, approved revision and listed room to the programme editor at the Riverside registration desk. Only the editor can revise this directory.</p>
+<small id="updated"></small></div></section>
+<section class="row" id="calendar"><h2>Calendar file</h2><div>
+<form><label for="command">Ask about the calendar</label>
+<div class="question"><input id="command" data-agent-check="input" required maxlength="500" placeholder="Where is the workshop?">
+<button type="submit" data-agent-check="send">Read calendar</button></div></form>
+<output aria-live="polite"></output>
+<small>Reads the hosted file using a local script.</small>
+</div></section>
+</main>
+<footer><div class="wrap">Riverside Arts Centre · Fictional demonstration publisher</div></footer>
+<script type="module" src="/reader.ts"></script>
+</body></html>

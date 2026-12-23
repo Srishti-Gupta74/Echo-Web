@@ -5,6 +5,7 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       input: {
+        directory: fileURLToPath(new URL("./directory.html", import.meta.url)),
         index: fileURLToPath(new URL("./index.html", import.meta.url)),
         review: fileURLToPath(new URL("./review.html", import.meta.url)),
       },

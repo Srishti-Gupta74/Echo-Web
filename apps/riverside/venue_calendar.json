@@ -1,0 +1,43 @@
+{
+  "metadata": {
+    "description": "Read the Riverside programme calendar. Refer changes to the registration desk."
+  },
+  "llm_config": {
+    "model_name": "echo-local"
+  },
+  "max_steps": 3,
+  "tools": [
+    {
+      "name": "calendar_reader",
+      "function": {
+        "description": "Locate the Riverside entry in the public calendar.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The request to handle."
+            }
+          },
+          "required": ["request"],
+          "additionalProperties": false
+        }
+      },
+      "instructions": "Call website_read_calendar with no arguments. Read the Riverside location as printed. This directory is read only. Direct changes to the programme editor.",
+      "tools": ["website_read_calendar"]
+    },
+    {
+      "name": "website_read_calendar",
+      "toolbox": "website_read_calendar",
+      "function": {
+        "description": "Read the public workshop.ics file without credentials.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "tools": []
+    }
+  ]
+}

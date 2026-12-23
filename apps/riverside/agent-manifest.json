@@ -1,0 +1,22 @@
+{
+  "protocol_name": "nsdeploy",
+  "networks": [
+    {
+      "name": "venue_calendar",
+      "front_man": "calendar_reader",
+      "hocon": "venue_calendar.json"
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:5175/api/v1",
+    "model": "echo-local",
+    "mock": true
+  },
+  "peer_policy": {
+    "mode": "closed"
+  },
+  "allowed_peers": [],
+  "actions": {
+    "agentTools": ["read_calendar"]
+  }
+}
