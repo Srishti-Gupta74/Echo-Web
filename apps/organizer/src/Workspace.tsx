@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { requestedScope } from "../../intent";
 import { type Approval, sites } from "../../publication";
 import { openReader } from "./bridge";
+import { Corrections } from "./Corrections";
 import { checkRoom, type Outcome } from "./check";
-import { evaluate, maxAge, type Row, type Scope } from "./decision";
+import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
 import type { Provider } from "./provider";
@@ -220,7 +221,7 @@ function SessionView({
     const timer = setTimeout(() => setClock(Date.now()), Math.max(0, next - Date.now()) + 10);
     return () => clearTimeout(timer);
   }, [evidence, now]);
-  async function start(text: string, withoutAgents = false) {
+  async function start(text: string, withoutAgents = false, authorized = false) {
     const target = requestedScope(text);
     setScope(target);
     setDirect(withoutAgents);
@@ -232,16 +233,18 @@ function SessionView({
     const result = await checkRoom(
       text,
       (goal, signal) =>
-        new Promise((resolve) => {
-          const answer = (allow: boolean) => {
-            signal.removeEventListener("abort", cancel);
-            if (active.current === controller) setPrompt(null);
-            resolve(allow);
-          };
-          const cancel = () => answer(false);
-          signal.addEventListener("abort", cancel, { once: true });
-          setPrompt({ goal, answer, scope: target, direct: withoutAgents });
-        }),
+        authorized
+          ? Promise.resolve(true)
+          : new Promise((resolve) => {
+              const answer = (allow: boolean) => {
+                signal.removeEventListener("abort", cancel);
+                if (active.current === controller) setPrompt(null);
+                resolve(allow);
+              };
+              const cancel = () => answer(false);
+              signal.addEventListener("abort", cancel, { once: true });
+              setPrompt({ goal, answer, scope: target, direct: withoutAgents });
+            }),
       controller.signal,
       visitor,
       owner.id,
@@ -297,18 +300,30 @@ function SessionView({
           </button>
         </div>
       </div>
-      <Results
-        room={goal.room}
-        rows={rows}
-        scope={scope}
-        status={
-          state.kind === "loading"
-            ? "checking"
-            : state.kind === "unknown"
-              ? "unknown"
-              : "unchecked"
-        }
-      />
+      <Corrections
+        demo={owner.id}
+        evidence={evidence}
+        change={evidence ? propose(evidence, owner.id, now) : null}
+        now={now}
+        checking={state.kind === "loading"}
+        verify={() => start("Check both publications.", true, true)}
+      >
+        {(button) => (
+          <Results
+            review={button}
+            room={goal.room}
+            rows={rows}
+            scope={scope}
+            status={
+              state.kind === "loading"
+                ? "checking"
+                : state.kind === "unknown"
+                  ? "unknown"
+                  : "unchecked"
+            }
+          />
+        )}
+      </Corrections>
       {state.kind === "unknown" && (
         <p className={styles.notice} role="alert">
           {state.reason}

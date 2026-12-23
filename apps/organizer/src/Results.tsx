@@ -66,11 +66,13 @@ function Icon({ channel }: { channel: Channel }) {
 
 type Status = Result | "unchecked" | "checking";
 export function Results({
+  review,
   room,
   scope,
   rows,
   status,
 }: {
+  review: React.ReactNode;
   room: string;
   scope: Scope;
   rows: Row[];
@@ -157,9 +159,12 @@ export function Results({
             ))}
             <p>Only the venue editor can publish a change.</p>
           </div>
-          <a href="#publishers">
-            Manage releases <span aria-hidden="true">→</span>
-          </a>
+          <div className={styles.options}>
+            <a href="#publishers">
+              Manage releases <span aria-hidden="true">→</span>
+            </a>
+            {review}
+          </div>
         </section>
       )}
       {rows.some((r) => r.reason) && (
