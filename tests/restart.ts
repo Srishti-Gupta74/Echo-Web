@@ -85,6 +85,33 @@ try {
   }
   const file = await (await fetch(calendarUrl(owner.id))).text();
   assert.match(file, /LOCATION:D-402/);
+
+  const recovery = await open();
+  const demo = recovery.owner.id;
+  const id = crypto.randomUUID();
+  const path = (action: string) =>
+    `${scoped(`${sites.venue}/review/${action}`, demo)}&id=${id}`;
+  const actor = { ...recovery.credential, Origin: sites.venue };
+  const catalog = await (await fetch(scoped(`${sites.venue}/rooms.json`, demo))).json();
+  const { uid, startUtc, endUtc } = recovery.owner.session;
+  const change = {
+    demo,
+    uid,
+    startUtc,
+    endUtc,
+    policy: catalog.review,
+    catalog: catalog.catalog.version,
+    revision: recovery.owner.revision,
+    version: 7,
+    before: "A-101",
+    after: recovery.owner.room,
+  };
+  const prepared = await post(path("prepare"), change, actor);
+  assert.equal(prepared.status, 200);
+  const { review } = await prepared.json();
+  const sent = await post(path("decide"), { review, choice: "approve" }, actor);
+  assert.equal(sent.status, 200);
+  await sent.body?.cancel();
   await venue.stop();
   venue = undefined;
   let now = performance.now();
@@ -101,6 +128,18 @@ try {
   await organizer.stop();
   organizer = undefined;
   venue = await start("venue");
+  const status = await fetch(path("status"), {
+    headers: { ...recovery.credential, Origin: origin },
+  });
+  assert.equal(status.status, 200);
+  const receipt = await status.json();
+  assert.equal(receipt.review.id, id);
+  assert.equal(receipt.status, "committed");
+  assert.equal(receipt.edition, 8);
+  const recovered = await (await fetch(calendarUrl(demo))).text();
+  assert.match(recovered, /LOCATION:B-204/);
+  assert.match(recovered, /SEQUENCE:8/);
+  console.log("Recovered one calendar release after venue restart with organizer offline");
   assert.equal(await (await fetch(calendarUrl(owner.id))).text(), file);
   assert.equal((await (await fetch(url("/publication.json"))).json()).room, "C-301");
   organizer = await start("organizer");
