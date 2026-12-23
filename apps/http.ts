@@ -1,4 +1,5 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { operation } from "./correction";
 import { interpret } from "./interpreter";
 import { demoId, edit, event, sites } from "./publication";
 import { Ledger, Problem } from "./storage";
@@ -69,10 +70,14 @@ export abstract class Publisher {
   constructor(state: DurableObjectState, site: Site) {
     this.ledger = new Ledger(state, site);
   }
+  protected async review(_req: Request): Promise<Response> {
+    throw new Problem(403);
+  }
   abstract read(path: string): Response;
   async fetch(req: Request) {
     try {
       const path = new URL(req.url).pathname;
+      if (path.startsWith("/review/")) return await this.review(req);
       if (path !== "/control") return this.read(path);
       if (req.method === "GET") return Response.json(this.ledger.current());
       const change = edit.safeParse(await req.json());
@@ -136,6 +141,37 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   return Response.json({ ...state, id }, { headers: issue ? { "Set-Cookie": issue } : {} });
 }
 
+async function reviews(req: Request, env: Bindings, url: URL) {
+  const lookup = url.pathname === "/review/status";
+  const from = req.headers.get("origin");
+  if (lookup && req.method === "OPTIONS" && from === origin)
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Headers": "Authorization",
+        "Access-Control-Allow-Methods": "GET",
+      },
+    });
+  if (
+    lookup
+      ? req.method !== "GET" || (from !== origin && from !== sites.venue)
+      : req.method !== "POST" || from !== sites.venue
+  )
+    throw new Problem(403);
+  const key = req.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
+  const demo = url.searchParams.get("demo");
+  if (!key || !demo || demo !== (await fingerprint(key))) throw new Problem(403);
+  const id = operation.safeParse(url.searchParams.get("id"));
+  if (!id.success || url.searchParams.size !== 2) throw new Problem(400);
+  const limiter = lookup ? env.READS : env.WRITES;
+  if (!(await limiter.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success)
+    throw new Problem(429);
+  return store(env, demo).fetch(
+    "https://state" + url.pathname + url.search,
+    lookup ? {} : { method: "POST", body: JSON.stringify(await json(req)) },
+  );
+}
+
 export function service(
   site: Site,
   documents: Record<string, unknown> = {},
@@ -152,6 +188,11 @@ export function service(
   async function route(req: Request, env: Bindings, url: URL) {
     const path = url.pathname;
     if (url.origin !== sites[site]) throw new Problem(403);
+    if (
+      site === "venue" &&
+      ["/review/prepare", "/review/decide", "/review/status"].includes(path)
+    )
+      return reviews(req, env, url);
     if (commands.includes(path)) {
       if (req.method === "OPTIONS" && req.headers.get("origin") === origin)
         return new Response(null, {
@@ -204,7 +245,7 @@ export function service(
       headers.set("X-Content-Type-Options", "nosniff");
       headers.set("Referrer-Policy", "no-referrer");
       headers.set("X-Frame-Options", "DENY");
-      if (commands.includes(url.pathname)) {
+      if (commands.includes(url.pathname) || url.pathname.startsWith("/review/")) {
         if (req.headers.get("origin") === origin)
           headers.set("Access-Control-Allow-Origin", origin);
       } else if (req.method === "GET" || req.method === "HEAD")
