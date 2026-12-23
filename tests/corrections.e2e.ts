@@ -64,3 +64,74 @@ test("recover a lost response using only status and publication reads after relo
   expect(statuses).toBe(2);
   expect(writes).toBe(1);
 });
+
+test("a receipt cannot prove delivery of a stale calendar", async ({ page }) => {
+  const editor = await review(page);
+  const link = await page.getByRole("link", { name: /Download .ics/ }).getAttribute("href");
+  if (!link) throw Error();
+  const stale = await (await page.request.get(link)).text();
+  await page.route("**/workshop.ics?*", (r) =>
+    r.fulfill({
+      body: stale,
+      contentType: "text/calendar",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
+  await editor.getByText("Approve and publish").click();
+  await expect(page.getByText(/Venue committed/)).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
+  await expect(page.getByText(/cannot be linked/)).toBeVisible();
+  expect(await (await page.request.get(link)).text()).toContain("SEQUENCE:8");
+});
+test("a second tab can reconcile a pending review but cannot start another one", async ({
+  page,
+  context,
+}) => {
+  const editor = await review(page);
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByText("Check status and publications").click();
+  await expect(other.getByText(/Awaiting decision/)).toBeVisible();
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText(
+    "One publication still lists A-101.",
+  );
+  await expect(other.getByRole("button", { name: "Review correction" })).toHaveCount(0);
+  await editor.getByText("Approve and publish").click({ clickCount: 2 });
+  await expect(page.getByText(/Venue committed/)).toBeVisible();
+  await other.reload();
+  await expect(other.getByText(/Venue committed/)).toBeVisible();
+});
+
+test("blocked popups never dispatch an editor request", async ({ page, context }) => {
+  let writes = 0;
+  context.on("request", (req) => {
+    if (req.url().includes("/review/")) writes++;
+  });
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check publications" }).click();
+  await page.getByText("Allow once").click();
+  await page.getByRole("button", { name: "Review correction" }).click();
+  await page.getByText("Continue as venue editor").click();
+  await expect(page.getByText(/Allow pop-ups/)).toBeVisible();
+  expect(writes).toBe(0);
+});
+test("failure before dispatch leaves the calendar unchanged and prevents automatic retry", async ({
+  page,
+  context,
+}) => {
+  let attempts = 0;
+  await context.route("**/review/decide?*", (r) => {
+    attempts++;
+    return r.abort();
+  });
+  const editor = await review(page);
+  await editor.getByText("Approve and publish").click();
+  await expect(page.getByText(/Decision unknown/)).toBeVisible();
+  await page.getByText("Check status and publications").click();
+  await expect(page.getByText(/Awaiting decision/)).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
+  expect(attempts).toBe(1);
+});
