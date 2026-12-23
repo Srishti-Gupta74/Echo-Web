@@ -21,6 +21,8 @@ test("shows the organizer release without claiming a public read", async ({
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Publishers" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "History" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Change room" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Check publications" })).toBeFocused();
