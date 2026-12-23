@@ -2,6 +2,7 @@ import { useState } from "react";
 import { receipt, replay } from "../../verification/replay";
 import type { Evidence } from "./decision";
 import { journal } from "./journal";
+import { timestamp } from "./publishing";
 import styles from "./Workspace.module.css";
 
 type Snapshot = ReturnType<typeof receipt>;
@@ -39,13 +40,13 @@ function download(item: Snapshot) {
 function Replay({ snapshot }: { snapshot: Snapshot }) {
   const { agrees, computed } = replay(snapshot);
   return (
-    <section className={styles.saved} role="status">
+    <section className={agrees ? styles.saved : styles.notice} role="status">
       <h2>
         {agrees ? "Replay agrees" : "Replay differs"} · {computed.result}
       </h2>
       <p>
         Revision {snapshot.data.goal.revision} · Approved {snapshot.data.goal.room} ·{" "}
-        {new Date(snapshot.clock).toISOString()}
+        {timestamp(new Date(snapshot.clock).toISOString())}
       </p>
       {computed.rows.map((row) => {
         const source = snapshot.data.readings.find((r) => r.channel === row.channel);
@@ -59,6 +60,13 @@ function Replay({ snapshot }: { snapshot: Snapshot }) {
           </p>
         );
       })}
+      <p>Publisher · {snapshot.data.policy?.catalog.origin ?? "Unconfirmed"}</p>
+      {snapshot.history.map(({ ref, change, reply, lookup }) => (
+        <p key={ref}>
+          Request {ref} · {change.before} → {change.after} · Revision {change.revision} · Reply{" "}
+          {reply?.status ?? "unconfirmed"} · Lookup {lookup?.status ?? "unconfirmed"}
+        </p>
+      ))}
       <p>
         Historical result from parsed fields. This does not verify the original bytes,
         authenticity or current delivery.
@@ -121,8 +129,9 @@ export function History({ demo }: { demo: string }) {
               {item.decision.result} · {item.data.goal.room}
             </h2>
             <p>
-              {new Date(item.clock).toISOString()} · Revision {item.data.goal.revision} ·{" "}
-              {item.reader} ·{" "}
+              {item.data.policy?.catalog.origin ?? "Unknown publisher"} ·{" "}
+              {timestamp(new Date(item.clock).toISOString())} · Revision{" "}
+              {item.data.goal.revision} · {item.reader} ·{" "}
               {item.data.scope === "both" ? "Page and calendar" : "Calendar only"}
             </p>
             <div className={styles.options}>

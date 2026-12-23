@@ -19,6 +19,7 @@ test("replays a saved check offline and flags a changed verdict", async ({ page,
   page.on("request", () => requests++);
   await page.getByText("Replay check").click();
   await expect(page.getByRole("status")).toContainText("Replay agrees");
+  await expect(page.getByRole("status")).toContainText("Publisher · http://127.0.0.1:5174");
   item.decision.result = "matches";
   await page.getByLabel("Replay a receipt").setInputFiles({
     name: "check.json",
