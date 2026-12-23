@@ -81,6 +81,7 @@ test("a receipt cannot prove delivery of a stale calendar", async ({ page }) => 
   await expect(page.getByText(/Venue committed/)).toBeVisible();
   await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
   await expect(page.getByText(/cannot be linked/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review correction" })).toHaveCount(0);
   expect(await (await page.request.get(link)).text()).toContain("SEQUENCE:8");
 });
 test("a second tab can reconcile a pending review but cannot start another one", async ({

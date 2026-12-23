@@ -69,6 +69,8 @@ export function Corrections({
   async function recover(review: Proposal) {
     setBusy(true);
     setNotice("");
+    const active = new AbortController();
+    controller.current = active;
     try {
       journal(demo).save(review, "lookup", await lookup(review));
       refresh();
@@ -76,7 +78,7 @@ export function Corrections({
       setNotice("Status unavailable. No publication was retried.");
     } finally {
       setBusy(false);
-      verify();
+      if (!active.signal.aborted) verify();
     }
   }
   if (!enabled) return children(null);
@@ -89,7 +91,10 @@ export function Corrections({
         </p>
       </>
     );
-  const blocked = entries.some(pending);
+  const blocked = entries.some(
+    (entry) =>
+      pending(entry) || (change && (latestDecision(entry)?.edition ?? 0) > change.version),
+  );
   return (
     <>
       {children(
