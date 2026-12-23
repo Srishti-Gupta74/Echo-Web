@@ -1,0 +1,55 @@
+import { expect, it, vi } from "vitest";
+import workshop from "../organizer/src/workshop.json";
+import { calendarUrl, event, rooms } from "../publication";
+import { venueCatalog } from "../venue/rooms";
+import { describeGoal, type Evidence } from "./index";
+import { receipt, replay } from "./replay";
+
+const goal = describeGoal(workshop);
+if (!goal) throw Error();
+const demo = "b".repeat(64);
+const { uid, startUtc, endUtc } = event;
+const data: Evidence = {
+  scope: "calendar",
+  goal,
+  latest: goal,
+  policy: { catalog: venueCatalog(rooms), page: null, calendar: null },
+  started: 1,
+  completed: 3,
+  readings: [
+    {
+      channel: "calendar",
+      url: calendarUrl(demo),
+      at: 2,
+      comparison: {
+        result: "differs",
+        event: {
+          uid,
+          startUtc,
+          endUtc,
+          room: "A-101",
+          version: 7,
+          published: "2026-01-01T00:00:00Z",
+        },
+      },
+    },
+  ],
+};
+it("recomputes the recorded verdict without location queries or network", () => {
+  const spy = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error());
+  try {
+    const item = receipt(data, "direct");
+    const bytes = JSON.stringify(item);
+    expect(bytes).not.toContain(demo);
+    expect(replay(JSON.parse(bytes)).agrees).toBe(true);
+    expect(item.decision.result).toBe("differs");
+    expect(replay({ ...item, decision: { ...item.decision, result: "matches" } }).agrees).toBe(
+      false,
+    );
+    expect(() => replay({ ...item, schema: 2 })).toThrow();
+    expect(() => replay({ ...item, credentials: "unwanted" })).toThrow();
+    expect(spy).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+});
