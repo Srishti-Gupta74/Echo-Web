@@ -7,7 +7,7 @@ export const label = z
   .regex(/^[^\r\n]+$/)
   .refine((value) => value.trim() === value);
 const utc = z.iso.datetime({ precision: 0 }).refine((value) => value.endsWith("Z"));
-const release = z
+export const release = z
   .strictObject({
     title: label,
     uid: label,
