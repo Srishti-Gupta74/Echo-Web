@@ -38,10 +38,14 @@ export async function openDemo() {
 export async function save(id: string, change: Edit) {
   return approval.parse(await send(scoped("/manage/save", id), change));
 }
-export async function venueRequest(id: string, change?: Edit) {
+export async function editorKey(id: string) {
   const { key } = z
     .strictObject({ key: demoId })
     .parse(await send(scoped("/manage/access", id), {}));
+  return key;
+}
+export async function venueRequest(id: string, change?: Edit) {
+  const key = await editorKey(id);
   const path = change ? "/editor/release" : "/editor/status";
   return venueState.parse(await send(scoped(sites.venue + path, id), change ?? {}, key));
 }
