@@ -1,5 +1,7 @@
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import { type Decision, type Effect, type Operation, record, sameReview } from "./correction";
 import { type Channel, type Edit, event, rooms, sites } from "./publication";
+import { targetMatches } from "./venue/preconditions";
 import { publicationNames } from "./venue/rooms";
 
 export class Problem extends Error {
@@ -26,6 +28,10 @@ export class Ledger {
       this.sql.exec(
         "CREATE TABLE IF NOT EXISTS settings (schema_version INTEGER PRIMARY KEY, profile TEXT NOT NULL)",
       );
+      if (authority === "venue")
+        this.sql.exec(
+          "CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, receipt TEXT NOT NULL)",
+        );
       const stored = this.sql
         .exec<{ profile: string }>("SELECT profile FROM settings WHERE schema_version=1")
         .toArray()[0];
@@ -125,6 +131,76 @@ export class Ledger {
       throw new Problem(409);
     if (reset || current.room !== room || current.available !== available)
       this.append(channel, version + 1, room, available, delay);
+  }
+
+  lookup(id: string, now = Date.now()): Operation | null {
+    if (this.authority !== "venue") throw new Problem(403);
+    const row = this.sql
+      .exec<{ receipt: string }>("SELECT receipt FROM operations WHERE id=?", id)
+      .toArray()[0];
+    if (!row) return null;
+    const item = record.parse(JSON.parse(row.receipt));
+    if (item.status === "review" && item.review.expires <= now)
+      return { ...item, status: "expired", at: item.review.expires };
+    return item;
+  }
+  private saveReceipt(item: Operation) {
+    const value = record.parse(item);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO operations VALUES (?,?)",
+      value.review.id,
+      JSON.stringify(value),
+    );
+    return value;
+  }
+  prepare(id: string, change: Effect) {
+    return this.state.storage.transactionSync(() => {
+      const at = Date.now();
+      const previous = this.lookup(id, at);
+      if (previous) {
+        if (!sameReview({ ...previous.review, change }, previous.review))
+          throw new Problem(409);
+        return previous;
+      }
+      if (!targetMatches(change, this.latest("calendar"), this.profile.catalog, at))
+        throw new Problem(409);
+      return this.saveReceipt({
+        review: { id, change, expires: at + change.policy.lifetime },
+        status: "review",
+        at,
+        edition: null,
+      });
+    });
+  }
+  decide({ review, choice }: Decision, sourceCurrent: boolean) {
+    return this.state.storage.transactionSync(() => {
+      const at = Date.now();
+      const item = this.lookup(review.id, at);
+      if (!item || !sameReview(review, item.review)) throw new Problem(409);
+      if (item.status !== "review") {
+        if (
+          (item.status === "committed" && choice === "decline") ||
+          (item.status === "declined" && choice === "approve")
+        )
+          throw new Problem(409);
+        return item;
+      }
+      const change = item.review.change;
+      const status =
+        choice === "decline"
+          ? "declined"
+          : sourceCurrent &&
+              targetMatches(change, this.latest("calendar"), this.profile.catalog, at)
+            ? "committed"
+            : "stale";
+      if (status === "committed") this.update("calendar", change.version, change.after, true);
+      return this.saveReceipt({
+        ...item,
+        at,
+        status,
+        edition: status === "committed" ? change.version + 1 : null,
+      });
+    });
   }
   commit(change: Edit) {
     return this.state.storage.transactionSync(() => {
