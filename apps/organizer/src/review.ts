@@ -7,7 +7,7 @@ import { editorKey } from "./publishing";
 export function openReview(change: Effect, onSaved: () => void, signal: AbortSignal) {
   const id = crypto.randomUUID();
   const popup = window.open(
-    sites.venue + "/review#" + id,
+    `${sites.venue}/review#${id}`,
     "_blank",
     "popup,width=690,height=850",
   );
@@ -44,7 +44,7 @@ export function openReview(change: Effect, onSaved: () => void, signal: AbortSig
             review.expires > Date.now() + change.policy.lifetime + 2000
           )
             throw Error();
-          await navigator.locks.request("echo-review-" + change.demo, () => {
+          await navigator.locks.request(`echo-review-${change.demo}`, () => {
             if (signal.aborted) return;
             journal(change.demo).save(review, "reply", null);
             request = review;

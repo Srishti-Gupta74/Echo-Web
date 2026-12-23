@@ -23,5 +23,5 @@ export function accept<T>(
   if (parsed.success && parsed.data.id === id) return parsed.data;
 }
 export function endpoint(path: "status" | "prepare" | "decide", demo: string, id: string) {
-  return scoped(sites.venue + "/review/" + path, demo) + "&id=" + operation.parse(id);
+  return `${scoped(`${sites.venue}/review/${path}`, demo)}&id=${operation.parse(id)}`;
 }

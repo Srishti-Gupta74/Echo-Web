@@ -167,7 +167,7 @@ async function reviews(req: Request, env: Bindings, url: URL) {
   if (!(await limiter.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" })).success)
     throw new Problem(429);
   return store(env, demo).fetch(
-    "https://state" + url.pathname + url.search,
+    `https://state${url.pathname}${url.search}`,
     lookup ? {} : { method: "POST", body: JSON.stringify(await json(req)) },
   );
 }

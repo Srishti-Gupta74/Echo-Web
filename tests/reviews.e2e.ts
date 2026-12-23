@@ -25,8 +25,8 @@ async function setup(request: APIRequestContext) {
     after: owner.room,
   };
   const id = crypto.randomUUID();
-  const url = (path: string) => scoped(sites.venue + "/review/" + path, demo) + "&id=" + id;
-  const auth = { Authorization: "Bearer " + key, Origin: sites.venue };
+  const url = (path: string) => `${scoped(`${sites.venue}/review/${path}`, demo)}&id=${id}`;
+  const auth = { Authorization: `Bearer ${key}`, Origin: sites.venue };
   const post = (path: string, data: unknown, origin: string = sites.venue) =>
     request.post(url(path), { data, headers: { ...auth, Origin: origin } });
   const prepare = async () => {
@@ -78,12 +78,12 @@ test("a refusal leaves the same bytes and cannot become an approval", async ({ r
   expect(await file()).toBe(before);
 });
 for (const side of ["organizer", "venue"]) {
-  test("blocks an intervening edit at the " + side, async ({ request }) => {
+  test(`blocks an intervening edit at the ${side}`, async ({ request }) => {
     const { prepare, post, file, change, auth } = await setup(request);
     const review = await prepare();
     const owner = side === "organizer";
     const result = await request.post(
-      scoped(owner ? "/manage/save" : sites.venue + "/editor/release", change.demo),
+      scoped(owner ? "/manage/save" : `${sites.venue}/editor/release`, change.demo),
       {
         headers: { ...(!owner ? auth : {}), Origin: sites.organizer },
         data: owner

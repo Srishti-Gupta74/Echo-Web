@@ -182,7 +182,7 @@ function Receipt({
       <p>
         Request {review.id.slice(0, 8)} · Revision {review.change.revision} · Edition{" "}
         {review.change.version}
-        {result?.edition ? " → " + result.edition : ""}
+        {result?.edition ? ` → ${result.edition}` : ""}
       </p>
       <p>
         Reply {reply?.status ?? "unconfirmed"} · Status lookup {lookup?.status ?? "unconfirmed"}

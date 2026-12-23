@@ -25,12 +25,12 @@ function finish(text: string) {
 function present(review: Proposal, decide: (choice: Decision["choice"]) => void) {
   const { change: c, expires } = review;
   element("#title").textContent = event.title;
-  element("#rooms").textContent = c.before + " → " + c.after;
+  element("#rooms").textContent = `${c.before} → ${c.after}`;
   const list = element("dl");
   for (const [name, value] of Object.entries({
     Destination: c.policy.destination + c.policy.path,
     Workshop: c.uid,
-    Time: c.startUtc + " – " + c.endUtc,
+    Time: `${c.startUtc} – ${c.endUtc}`,
     "Approved revision": c.revision,
     "Current edition": c.version,
     "Room catalog": c.catalog,
@@ -96,7 +96,7 @@ async function receive(e: MessageEvent) {
       credentials: "omit",
       redirect: "error",
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify(body),
       referrerPolicy: "origin",
     });

@@ -20,13 +20,11 @@ test("replays a saved check offline and flags a changed verdict", async ({ page,
   await page.getByText("Replay check").click();
   await expect(page.getByRole("status")).toContainText("Replay agrees");
   item.decision.result = "matches";
-  await page
-    .getByLabel("Replay a receipt")
-    .setInputFiles({
-      name: "check.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(item)),
-    });
+  await page.getByLabel("Replay a receipt").setInputFiles({
+    name: "check.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(item)),
+  });
   await expect(page.getByRole("status")).toContainText("Replay differs");
   expect(requests).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

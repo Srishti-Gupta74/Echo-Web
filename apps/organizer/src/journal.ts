@@ -20,7 +20,7 @@ export function pending(item: Entry) {
   return !state || state.status === "review";
 }
 export function journal(demo: string, storage: Storage = localStorage) {
-  const prefix = "echo.review." + demo + ".";
+  const prefix = `echo.review.${demo}.`;
   function read() {
     const items: Entry[] = [];
     for (let n = 0; n < storage.length; n++) {
@@ -58,7 +58,7 @@ export async function lookup(review: Proposal) {
   const key = await editorKey(demo);
   const reply = record.parse(
     await readJson(endpoint("status", demo, review.id), AbortSignal.timeout(8000), {
-      headers: { Authorization: "Bearer " + key },
+      headers: { Authorization: `Bearer ${key}` },
     }),
   );
   if (!sameReview(review, reply.review)) throw Error();

@@ -29,7 +29,7 @@ export class Venue extends Publisher {
     }
     const input = await req.json();
     const current = () =>
-      readJson(scoped(sites.organizer + "/session.json", demo), AbortSignal.timeout(5000));
+      readJson(scoped(`${sites.organizer}/session.json`, demo), AbortSignal.timeout(5000));
     if (pathname === "/review/prepare") {
       const parsed = effect.safeParse(input);
       if (!parsed.success || parsed.data.demo !== demo) throw new Problem(400);

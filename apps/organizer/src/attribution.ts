@@ -18,8 +18,8 @@ export function attribution(entry: Entry, evidence: Evidence | undefined, now: n
     row?.result !== "matches" ||
     row.event?.version !== result.edition ||
     row.event.room !== change.after ||
-    row.reading?.url !== change.policy.destination + change.policy.path + "?demo=" + change.demo
+    row.reading?.url !== `${change.policy.destination + change.policy.path}?demo=${change.demo}`
   )
     return "The observed edition cannot be linked to this request.";
-  return "The public calendar matches the venue receipt for edition " + result.edition + ".";
+  return `The public calendar matches the venue receipt for edition ${result.edition}.`;
 }

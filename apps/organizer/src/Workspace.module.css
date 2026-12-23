@@ -541,6 +541,9 @@ td small {
 .status[data-result="pending"] {
   color: #835000;
 }
+.receipts p {
+  margin-bottom: 0.5rem;
+}
 .notice p:last-child {
   padding-bottom: 0.65rem;
 }
@@ -594,9 +597,7 @@ td small {
 .receipts {
   border-block: 1px solid var(--rule);
 }
-.receipts p {
-  margin-bottom: 0.5rem;
-}
+
 .options span {
   margin-left: 0.65rem;
 }

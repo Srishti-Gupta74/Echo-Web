@@ -6,7 +6,7 @@ import styles from "./Workspace.module.css";
 
 type Snapshot = ReturnType<typeof receipt>;
 function key(demo: string) {
-  return "echo.checks." + demo;
+  return `echo.checks.${demo}`;
 }
 function list(demo: string): Snapshot[] {
   const items: unknown = JSON.parse(localStorage.getItem(key(demo)) ?? "[]");
@@ -32,7 +32,7 @@ function download(item: Snapshot) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "echo-" + item.check.slice(0, 8) + ".json";
+  link.download = `echo-${item.check.slice(0, 8)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
