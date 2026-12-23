@@ -28,3 +28,39 @@ test("the editor can leave both public editions unchanged", async ({ page }) => 
   await expect(page.getByText(/Editor declined/)).toBeVisible();
   await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
 });
+
+test("recover a lost response using only status and publication reads after reload", async ({
+  page,
+  context,
+}) => {
+  let writes = 0;
+  let version = 0;
+  let statuses = 0;
+  await context.route("**/review/decide?*", async (route) => {
+    writes++;
+    const committed = await route.fetch();
+    version = (await committed.json()).edition;
+    await route.abort();
+  });
+  const editor = await review(page);
+  await editor.getByText("Approve and publish").click();
+  await expect(editor.getByRole("status")).toContainText("unknown");
+  await expect(page.locator("h1")).toHaveText("Both publications match B-204.");
+  await expect(page.getByText("Attribution unresolved.")).toBeVisible();
+  expect(version).toBe(8);
+  await page.reload();
+  await page.route("**/review/status?*", async (r) => {
+    statuses++;
+    if (statuses === 1) await r.abort();
+    else await r.continue();
+  });
+  const recover = page.getByText("Check status and publications", { exact: true });
+  await recover.click();
+  await expect(page.getByText(/Status unavailable/)).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("Both publications match B-204.");
+  await expect(page.getByText("Attribution unresolved.")).toBeVisible();
+  await recover.click();
+  await expect(page.getByText(/public calendar matches the venue receipt/)).toBeVisible();
+  expect(statuses).toBe(2);
+  expect(writes).toBe(1);
+});
