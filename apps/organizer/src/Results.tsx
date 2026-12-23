@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import type { Partner } from "../../partners";
 import type { Channel } from "../../publication";
 import { type Result, type Row, type Scope, targets } from "./decision";
 import styles from "./Workspace.module.css";
@@ -66,6 +67,7 @@ function Icon({ channel }: { channel: Channel }) {
 
 type Status = Result | "unchecked" | "checking";
 export function Results({
+  partner,
   review,
   room,
   scope,
@@ -73,6 +75,7 @@ export function Results({
   status,
 }: {
   review: React.ReactNode;
+  partner: Partner;
   room: string;
   scope: Scope;
   rows: Row[];
@@ -157,12 +160,22 @@ export function Results({
                 </code>
               </div>
             ))}
-            <p>Only the venue editor can publish a change.</p>
+            <p>
+              {partner.access === "editor"
+                ? "Only the venue editor can publish a change."
+                : "Read only. Share this difference with the publisher."}
+            </p>
           </div>
           <div className={styles.options}>
-            <a href="#publishers">
-              Manage releases <span aria-hidden="true">→</span>
-            </a>
+            {partner.access === "editor" ? (
+              <a href="#publishers">
+                Manage releases <span aria-hidden="true">→</span>
+              </a>
+            ) : (
+              <a href={partner.origin + "/#contact"} target="_blank" rel="noreferrer">
+                Contact publisher ↗
+              </a>
+            )}
             {review}
           </div>
         </section>

@@ -14,6 +14,7 @@ function load(demo: string) {
   }
 }
 export function Corrections({
+  enabled,
   demo,
   change,
   evidence,
@@ -22,6 +23,7 @@ export function Corrections({
   checking,
   children,
 }: {
+  enabled: boolean;
   children: (button: React.ReactNode) => React.ReactNode;
   demo: string;
   change: Effect | null;
@@ -77,6 +79,7 @@ export function Corrections({
       verify();
     }
   }
+  if (!enabled) return children(null);
   if (!entries)
     return (
       <>

@@ -19,7 +19,7 @@ export function remember(demo: string, data: Evidence, direct: boolean) {
       data,
       direct ? "direct" : "delegated",
       crypto.randomUUID(),
-      journal(demo).read(),
+      data.policy?.review ? journal(demo).read() : [],
     );
     localStorage.setItem(key(demo), JSON.stringify([item, ...list(demo)].slice(0, 12)));
     return true;

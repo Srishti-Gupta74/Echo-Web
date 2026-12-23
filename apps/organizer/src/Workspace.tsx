@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { requestedScope } from "../../intent";
+import { type Partner, partners, primary } from "../../partners";
 import { type Approval, sites } from "../../publication";
 import { openReader } from "./bridge";
 import { Corrections } from "./Corrections";
@@ -82,6 +83,7 @@ function Evidence({
   owner,
   session,
   observation,
+  partner,
   rows,
   runDirect,
 }: {
@@ -89,6 +91,7 @@ function Evidence({
   runDirect: () => void;
   session: ApprovedSession;
   rows: Row[];
+  partner: Partner;
   observation?: Observation | undefined;
 }) {
   return (
@@ -122,7 +125,7 @@ function Evidence({
             <Sources rows={rows} />
             <dt>Browser agents</dt>
             <dd>{observation.agents.join(" → ") || "Direct check without agents"}</dd>
-            <ReaderLink demo={owner.id} />
+            {partner === primary && <ReaderLink demo={owner.id} />}
             <dt>Scope</dt>
             <dd>
               {observation.evidence.scope === "both"
@@ -148,7 +151,7 @@ type Prompt = {
   answer: (allow: boolean) => void;
 };
 
-function Consent({ prompt }: { prompt: Prompt }) {
+function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -164,7 +167,7 @@ function Consent({ prompt }: { prompt: Prompt }) {
         for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
       </p>
       <p>
-        <strong>Demo venue</strong> · <code>{venue}</code>
+        <strong>Demo venue · {partner.label}</strong> · <code>{partner.origin}</code>
       </p>
       <p>
         Echo will request the agent manifest, the {sites.network} network, room catalog, release
@@ -185,10 +188,12 @@ function Consent({ prompt }: { prompt: Prompt }) {
 }
 
 function SessionView({
+  partner,
   owner,
   onSave,
 }: {
   owner: Approval;
+  partner: Partner;
   onSave: (next: Approval, message: string) => void;
 }) {
   const session: ApprovedSession = {
@@ -251,6 +256,7 @@ function SessionView({
       visitor,
       owner.id,
       withoutAgents,
+      partner,
     );
     if (!controller.signal.aborted) {
       setUnsaved(
@@ -266,6 +272,7 @@ function SessionView({
         <span>
           Revision <code>{goal.revision}</code>
         </span>
+        {partner !== primary && <span>{partner.label} · Read only</span>}
         <RoomChange owner={owner} onSave={onSave} />
       </p>
       <h1 aria-live="polite">{headline(state, rows)}</h1>
@@ -308,6 +315,8 @@ function SessionView({
         </div>
       </div>
       <Corrections
+        key={partner.origin}
+        enabled={partner === primary}
         demo={owner.id}
         evidence={evidence}
         change={evidence ? propose(evidence, owner.id, now) : null}
@@ -318,6 +327,7 @@ function SessionView({
         {(button) => (
           <Results
             review={button}
+            partner={partner}
             room={goal.room}
             rows={rows}
             scope={scope}
@@ -338,6 +348,7 @@ function SessionView({
       )}
       {unsaved && <p role="alert">This check could not be saved in history.</p>}
       <Evidence
+        partner={partner}
         runDirect={() => start("Check both publications.", true)}
         owner={owner}
         session={goal}
@@ -384,12 +395,13 @@ function SessionView({
           </button>
         </form>
       </div>
-      {prompt && <Consent prompt={prompt} />}
+      {prompt && <Consent prompt={prompt} partner={partner} />}
     </>
   );
 }
 export function Workspace({ initial }: { initial: Approval }) {
   const [owner, setOwner] = useState(initial);
+  const [partner, selectPartner] = useState<Partner>(primary);
   const [past, setPast] = useState(location.hash === "#history");
   const [publishing, setPublishing] = useState(location.hash === "#publishers");
   const [editor, setEditor] = useState(false);
@@ -446,15 +458,47 @@ export function Workspace({ initial }: { initial: Approval }) {
         {past ? (
           <History demo={owner.id} />
         ) : publishing ? (
-          <Publishers
+          <>
+            {" "}
+            {partners.length > 1 && !editor && (
+              <section className={styles.saved}>
+                <h2>Verification publisher</h2>
+                <div className={styles.options}>
+                  {partners.map((p) => (
+                    <button
+                      type="button"
+                      key={p.origin}
+                      aria-pressed={partner === p}
+                      onClick={() => {
+                        selectPartner(p);
+                        location.hash = "#workspace";
+                      }}
+                    >
+                      Check {p.label}
+                    </button>
+                  ))}
+                </div>
+                <p>
+                  Choose a publisher for the workspace. Editor tools below apply only to{" "}
+                  {primary.label}.
+                </p>
+              </section>
+            )}
+            <Publishers
+              owner={owner}
+              onSave={onSave}
+              onEditor={() => {
+                if (location.hash === "#publishers") setEditor(true);
+              }}
+            />
+          </>
+        ) : (
+          <SessionView
+            partner={partner}
+            key={partner.origin + owner.revision}
             owner={owner}
             onSave={onSave}
-            onEditor={() => {
-              if (location.hash === "#publishers") setEditor(true);
-            }}
           />
-        ) : (
-          <SessionView key={owner.revision} owner={owner} onSave={onSave} />
         )}
       </main>
     </>
