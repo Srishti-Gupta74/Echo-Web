@@ -1,0 +1,43 @@
+import { expect, it } from "vitest";
+import { permission } from "../../correction";
+import { event } from "../../publication";
+import { journal, pending } from "./journal";
+
+const { uid, startUtc, endUtc, revision } = event;
+const change = {
+  demo: "c".repeat(64),
+  uid,
+  startUtc,
+  endUtc,
+  revision,
+  version: 7,
+  before: "A-101",
+  after: "B-204",
+  policy: permission,
+  catalog: 3,
+};
+it("restores unconfirmed operations without storing credentials or accepting a different receipt", () => {
+  const map = new Map<string, string>();
+  const storage = {
+    get length() {
+      return map.size;
+    },
+    key: (n: number) => [...map.keys()][n],
+    getItem: (k: string) => map.get(k),
+    setItem: (k: string, v: string) => map.set(k, v),
+  } as unknown as Storage;
+  const first = journal(change.demo, storage);
+  const review = { change, id: crypto.randomUUID(), expires: 123456 };
+  first.save(review, "reply", null);
+  const second = journal(change.demo, storage);
+  expect(second.read().some(pending)).toBe(true);
+  expect(() => second.save({ ...review, id: crypto.randomUUID() }, "reply", null)).toThrow();
+  const result = { review, at: 123000, status: "committed" as const, edition: 8 };
+  expect(() =>
+    second.save(review, "lookup", { ...result, review: { ...review, expires: 100 } }),
+  ).toThrow();
+  second.save(review, "lookup", result);
+  expect(first.read().some(pending)).toBe(false);
+  expect(first.read()[0]?.reply).toBeNull();
+  expect(journal("a".repeat(64), storage).read()).toEqual([]);
+});
