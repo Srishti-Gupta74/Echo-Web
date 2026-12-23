@@ -1,9 +1,10 @@
 import { intent, requestedScope } from "../../intent";
+import { networkFor, type Partner, primary } from "../../partners";
 import { executionBudget } from "./budget";
 import type { Evidence, Reading } from "./decision";
 import { directCheck } from "./direct";
 import { modelClient } from "./model";
-import { loadNetwork, peer } from "./networks";
+import { loadNetwork } from "./networks";
 import type { Provider } from "./provider";
 import { createRunner } from "./runtime";
 import type { ApprovedSession } from "./session";
@@ -29,6 +30,7 @@ export async function checkRoom(
   visitor: Provider | null = null,
   demo?: string,
   direct = false,
+  partner: Partner = primary,
 ): Promise<Outcome> {
   const scope = intent(question);
   if (scope === "unsupported")
@@ -39,7 +41,7 @@ export async function checkRoom(
   const target = requestedScope(question);
   if (direct && scope === "calendar") {
     try {
-      return await directCheck(target, ask, cancel, demo);
+      return await directCheck(target, ask, cancel, demo, partner);
     } catch (error) {
       return {
         kind: "unknown",
@@ -70,7 +72,7 @@ export async function checkRoom(
     }
   }
   try {
-    const local = await loadNetwork(`${location.origin}/echo`, signal);
+    const local = await loadNetwork(`${location.origin}/echo`, signal, partner);
     const router = local.manifest.llm_router;
     const run = await createRunner({
       signal,
@@ -89,33 +91,40 @@ export async function checkRoom(
       },
       resolveRemote: (url) =>
         capture(async () => {
-          if (!goal || !decision || url !== peer)
+          if (!goal || !decision || url !== networkFor(partner))
             throw new CheckError("Venue contact was not authorized.");
           const approved = goal;
-          const venue = await loadNetwork(url, signal);
+          const venue = await loadNetwork(url, signal, partner);
           return {
             invoke: () =>
               capture(async () => {
                 if (observation)
                   throw new CheckError("Only one set of readings is allowed per check.");
                 let result: { text: string } | undefined;
-                observation = await collect(target, approved, signal, demo, async (read) => {
-                  let reading: Reading | undefined;
-                  let started = false;
-                  result = await run(venue, "Read the public workshop calendar.", () =>
-                    capture(async () => {
-                      if (started)
-                        throw new CheckError("Only one download is allowed per check.");
-                      started = true;
-                      reading = await read();
-                      return { received: reading.comparison.result !== "unknown" };
-                    }),
-                  );
-                  guard();
-                  if (!reading)
-                    throw new CheckError("The calendar reader did not return evidence.");
-                  return reading;
-                });
+                observation = await collect(
+                  target,
+                  approved,
+                  signal,
+                  demo,
+                  async (read) => {
+                    let reading: Reading | undefined;
+                    let started = false;
+                    result = await run(venue, "Read the public workshop calendar.", () =>
+                      capture(async () => {
+                        if (started)
+                          throw new CheckError("Only one download is allowed per check.");
+                        started = true;
+                        reading = await read();
+                        return { received: reading.comparison.result !== "unknown" };
+                      }),
+                    );
+                    guard();
+                    if (!reading)
+                      throw new CheckError("The calendar reader did not return evidence.");
+                    return reading;
+                  },
+                  partner,
+                );
                 if (!result) throw new CheckError("The calendar reader was unavailable.");
                 return { result };
               }),

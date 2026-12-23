@@ -1,4 +1,5 @@
-import { type Channel, calendarUrl, scoped, sites } from "../../publication";
+import { type Partner, primary } from "../../partners";
+import { type Channel, scoped, sites } from "../../publication";
 import { compareCalendar } from "./calendar";
 import { policySchema, type Reading, type Scope } from "./decision";
 
@@ -17,10 +18,11 @@ export async function collect(
   signal: AbortSignal,
   demo?: string,
   delegate?: (read: () => Promise<Reading>) => Promise<Reading>,
+  partner: Partner = primary,
 ) {
   const started = Date.now();
-  const calendar = calendarUrl(demo);
-  const page = scoped(`${sites.venue}/`, demo);
+  const calendar = scoped(partner.origin + sites.calendar, demo);
+  const page = scoped(`${partner.origin}/`, demo);
   async function read(channel: Channel): Promise<Reading> {
     const url = channel === "page" ? page : calendar;
     try {
@@ -47,8 +49,17 @@ export async function collect(
     }
   }
   const [policy, document, file] = await Promise.all([
-    readJson(scoped(`${sites.venue}/rooms.json`, demo), signal)
-      .then((data) => policySchema.parse(data))
+    readJson(scoped(`${partner.origin}/rooms.json`, demo), signal)
+      .then((data) => {
+        const policy = policySchema.parse(data);
+        if (
+          policy.catalog.origin !== partner.origin ||
+          (policy.review &&
+            (partner.access !== "editor" || policy.review.destination !== partner.origin))
+        )
+          throw Error();
+        return policy;
+      })
       .catch(() => null),
     scope === "both" ? read("page") : null,
     delegate ? delegate(() => read("calendar")) : read("calendar"),
