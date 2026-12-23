@@ -41,3 +41,15 @@ it("restores unconfirmed operations without storing credentials or accepting a d
   expect(first.read()[0]?.reply).toBeNull();
   expect(journal("a".repeat(64), storage).read()).toEqual([]);
 });
+
+it("keeps a final reply when another tab previously saw an open review", () => {
+  const review = { change, id: crypto.randomUUID(), expires: 123456 };
+  const at = 123;
+  expect(
+    pending({
+      review,
+      reply: { review, status: "committed", edition: 8, at },
+      lookup: { review, status: "review", edition: null, at },
+    }),
+  ).toBe(false);
+});

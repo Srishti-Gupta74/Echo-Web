@@ -1,8 +1,8 @@
 import { type Evidence, evaluate } from "./decision";
-import type { Entry } from "./journal";
+import { type Entry, latestDecision } from "./journal";
 export function attribution(entry: Entry, evidence: Evidence | undefined, now: number) {
-  const { review, reply, lookup } = entry;
-  const result = lookup ?? reply;
+  const { review } = entry;
+  const result = latestDecision(entry);
   if (!result || result.status === "review") return "Attribution unresolved.";
   if (result.status !== "committed") return "No release from this request.";
   if (!evidence || evidence.started < result.at)

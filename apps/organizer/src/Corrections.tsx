@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Effect, Proposal } from "../../correction";
 import { attribution } from "./attribution";
 import type { Evidence } from "./decision";
-import { type Entry, journal, lookup, pending } from "./journal";
+import { type Entry, journal, latestDecision, lookup, pending } from "./journal";
 import { openReview } from "./review";
 import styles from "./Workspace.module.css";
 
@@ -164,7 +164,7 @@ function Receipt({
   latest: boolean;
 }) {
   const { review, reply, lookup } = entry;
-  const result = lookup ?? reply;
+  const result = latestDecision(entry);
   const state = result?.status ?? "unknown";
   const label = {
     unknown: "Decision unknown",

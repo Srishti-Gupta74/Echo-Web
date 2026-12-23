@@ -10,8 +10,13 @@ const entry = z.strictObject({
   lookup: record.nullable(),
 });
 export type Entry = z.infer<typeof entry>;
+export function latestDecision(item: Entry) {
+  return item.lookup?.status === "review" && item.reply
+    ? item.reply
+    : (item.lookup ?? item.reply);
+}
 export function pending(item: Entry) {
-  const state = item.lookup ?? item.reply;
+  const state = latestDecision(item);
   return !state || state.status === "review";
 }
 export function journal(demo: string, storage: Storage = localStorage) {
