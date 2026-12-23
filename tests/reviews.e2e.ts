@@ -66,3 +66,42 @@ test("only the scoped venue editor can decide a bound request", async ({ request
   expect(await file()).toContain("SEQUENCE:8");
   expect(await file()).toContain("LOCATION:B-204");
 });
+
+test("a refusal leaves the same bytes and cannot become an approval", async ({ request }) => {
+  const { prepare, post, file } = await setup(request);
+  const before = await file();
+  const review = await prepare();
+  expect(
+    record.parse(await (await post("decide", { review, choice: "decline" })).json()).status,
+  ).toBe("declined");
+  expect((await post("decide", { review, choice: "approve" })).status()).toBe(409);
+  expect(await file()).toBe(before);
+});
+for (const side of ["organizer", "venue"]) {
+  test("blocks an intervening edit at the " + side, async ({ request }) => {
+    const { prepare, post, file, change, auth } = await setup(request);
+    const review = await prepare();
+    const owner = side === "organizer";
+    const result = await request.post(
+      scoped(owner ? "/manage/save" : sites.venue + "/editor/release", change.demo),
+      {
+        headers: { ...(!owner ? auth : {}), Origin: sites.organizer },
+        data: owner
+          ? { operation: "approve", revision: change.revision, room: "D-402" }
+          : {
+              operation: "release",
+              channel: "calendar",
+              room: "C-301",
+              version: change.version,
+              available: true,
+            },
+      },
+    );
+    expect(result.ok()).toBe(true);
+    const before = await file();
+    expect(
+      record.parse(await (await post("decide", { review, choice: "approve" })).json()).status,
+    ).toBe("stale");
+    expect(await file()).toBe(before);
+  });
+}
