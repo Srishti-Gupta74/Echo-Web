@@ -28,14 +28,15 @@ function present(review: Proposal, decide: (choice: Decision["choice"]) => void)
   element("#rooms").textContent = `${c.before} → ${c.after}`;
   const list = element("dl");
   for (const [name, value] of Object.entries({
-    Destination: c.policy.destination + c.policy.path,
+    Destination: c.policy.destination,
+    File: c.policy.path,
     Workshop: c.uid,
-    Time: `${c.startUtc} – ${c.endUtc}`,
+    Time: `${c.startUtc.slice(0, 10)} · ${c.startUtc.slice(11, 16)} – ${c.endUtc.slice(11, 16)} UTC`,
     "Approved revision": c.revision,
     "Current edition": c.version,
     "Room catalog": c.catalog,
     "Release policy": c.policy.version,
-    "Review closes": new Date(expires).toISOString(),
+    "Review closes": new Date(expires).toISOString().replace("T", " ").slice(0, 19) + " UTC",
     Request: id.slice(0, 8),
   })) {
     const dt = document.createElement("dt");

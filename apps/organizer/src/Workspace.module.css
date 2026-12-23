@@ -386,7 +386,7 @@ button:hover {
   font-size: 1.13rem;
   box-shadow: inset 4px 0 #ae6406;
 }
-.changes code {
+.changes > div:first-child code {
   display: block;
   font-size: clamp(1.55rem, 3vw, 2.25rem);
   font-weight: bold;
@@ -591,7 +591,7 @@ td small {
   align-items: center;
   gap: 1rem;
 }
-.options button {
+.options > button {
   padding: 0.85rem 1rem;
 }
 .receipts {
@@ -627,7 +627,7 @@ details[open] dd {
     padding: 1rem;
     font-size: 1rem;
   }
-  .changes code {
+  .changes > div:first-child code {
     font-size: 1.45rem;
   }
   .changes a {
@@ -654,4 +654,18 @@ details[open] dd {
 .notice input[type="file"] {
   max-width: 100%;
   padding: 0.5rem 0;
+}
+
+@media (max-width: 32rem) {
+  .options dialog .actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+    gap: 0.65rem;
+  }
+  .options dialog {
+    padding: 1.2rem;
+  }
+  .options dialog button {
+    font-size: 1rem;
+  }
 }
