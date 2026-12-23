@@ -1,0 +1,35 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+
+test("replays a saved check offline and flags a changed verdict", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check publications" }).click();
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
+  await page.getByRole("link", { name: "History" }).click();
+  const pending = page.waitForEvent("download");
+  await page.getByText("Download receipt").click();
+  const file = await pending;
+  const raw = await readFile(await file.path(), "utf8");
+  expect(raw).not.toMatch(/\?demo=|authorization|bearer |cookie|apiKey|[a-f0-9]{64}/i);
+  const item = JSON.parse(raw);
+  expect(item.data.readings).toHaveLength(2);
+  await context.setOffline(true);
+  let requests = 0;
+  page.on("request", () => requests++);
+  await page.getByText("Replay check").click();
+  await expect(page.getByRole("status")).toContainText("Replay agrees");
+  item.decision.result = "matches";
+  await page
+    .getByLabel("Replay a receipt")
+    .setInputFiles({
+      name: "check.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(item)),
+    });
+  await expect(page.getByRole("status")).toContainText("Replay differs");
+  expect(requests).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+});

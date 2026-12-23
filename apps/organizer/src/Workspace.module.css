@@ -639,3 +639,18 @@ details[open] dd {
     padding: 0.6rem 1rem;
   }
 }
+
+.receipts {
+  padding: 0.9rem 0;
+}
+.receipts h2 {
+  text-transform: capitalize;
+  margin: 0.2rem 0 0.5rem;
+}
+.receipts .options {
+  margin-top: 0.8rem;
+}
+.notice input[type="file"] {
+  max-width: 100%;
+  padding: 0.5rem 0;
+}

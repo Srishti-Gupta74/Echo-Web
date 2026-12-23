@@ -1,0 +1,148 @@
+import { useState } from "react";
+import { receipt, replay } from "../../verification/replay";
+import type { Evidence } from "./decision";
+import { journal } from "./journal";
+import styles from "./Workspace.module.css";
+
+type Snapshot = ReturnType<typeof receipt>;
+function key(demo: string) {
+  return "echo.checks." + demo;
+}
+function list(demo: string): Snapshot[] {
+  const items: unknown = JSON.parse(localStorage.getItem(key(demo)) ?? "[]");
+  if (!Array.isArray(items)) throw Error();
+  return items.slice(0, 12).map((item) => replay(item).item);
+}
+export function remember(demo: string, data: Evidence, direct: boolean) {
+  try {
+    const item = receipt(
+      data,
+      direct ? "direct" : "delegated",
+      crypto.randomUUID(),
+      journal(demo).read(),
+    );
+    localStorage.setItem(key(demo), JSON.stringify([item, ...list(demo)].slice(0, 12)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function download(item: Snapshot) {
+  const file = new Blob([JSON.stringify(item, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "echo-" + item.check.slice(0, 8) + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function Replay({ snapshot }: { snapshot: Snapshot }) {
+  const { agrees, computed } = replay(snapshot);
+  return (
+    <section className={styles.saved} role="status">
+      <h2>
+        {agrees ? "Replay agrees" : "Replay differs"} · {computed.result}
+      </h2>
+      <p>
+        Revision {snapshot.data.goal.revision} · Approved {snapshot.data.goal.room} ·{" "}
+        {new Date(snapshot.clock).toISOString()}
+      </p>
+      {computed.rows.map((row) => {
+        const source = snapshot.data.readings.find((r) => r.channel === row.channel);
+        return (
+          <p key={row.channel}>
+            {row.channel === "page" ? "Venue page" : "Calendar file"} ·{" "}
+            {source && source.comparison.result !== "unknown"
+              ? source.comparison.event.room
+              : "—"}{" "}
+            · {row.result} {row.reason}
+          </p>
+        );
+      })}
+      <p>
+        Historical result from parsed fields. This does not verify the original bytes,
+        authenticity or current delivery.
+      </p>
+    </section>
+  );
+}
+export function History({ demo }: { demo: string }) {
+  const [items] = useState(() => {
+    try {
+      return list(demo);
+    } catch {
+      return null;
+    }
+  });
+  const [selected, select] = useState<Snapshot | null>(null);
+  const [error, report] = useState("");
+  async function restore(file: File) {
+    select(null);
+    try {
+      if (file.size > 131072) throw Error();
+      const { item } = replay(JSON.parse(await file.text()));
+      report("");
+      select(item);
+    } catch {
+      report("This file is invalid, too large or uses an unsupported format.");
+    }
+  }
+  return (
+    <>
+      <h1>Check history</h1>
+      <p>
+        The last 12 checks for this demo in this browser. Replay uses the recorded time and
+        saved observations offline.
+      </p>
+      <p className={styles.notice}>
+        <label>
+          Replay a receipt{" "}
+          <input
+            type="file"
+            accept=".json"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) restore(file);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {selected && <Replay snapshot={selected} />}
+      {!items ? (
+        <p>Saved receipts are unavailable.</p>
+      ) : !items.length ? (
+        <p>No checks saved yet.</p>
+      ) : (
+        items.map((item) => (
+          <section key={item.check} className={styles.receipts}>
+            <h2>
+              {item.decision.result} · {item.data.goal.room}
+            </h2>
+            <p>
+              {new Date(item.clock).toISOString()} · Revision {item.data.goal.revision} ·{" "}
+              {item.reader} ·{" "}
+              {item.data.scope === "both" ? "Page and calendar" : "Calendar only"}
+            </p>
+            <div className={styles.options}>
+              <button
+                type="button"
+                onClick={() => {
+                  report("");
+                  select(item);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                Replay check
+              </button>
+              <button type="button" className={styles.settings} onClick={() => download(item)}>
+                Download receipt
+              </button>
+            </div>
+          </section>
+        ))
+      )}
+    </>
+  );
+}

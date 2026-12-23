@@ -5,6 +5,7 @@ import { openReader } from "./bridge";
 import { Corrections } from "./Corrections";
 import { checkRoom, type Outcome } from "./check";
 import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
+import { History, remember } from "./History";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
 import type { Provider } from "./provider";
@@ -201,6 +202,7 @@ function SessionView({
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  const [unsaved, setUnsaved] = useState(false);
   const [question, setQuestion] = useState("");
   const observation = state.kind === "observed" ? state : undefined;
   const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
@@ -250,7 +252,12 @@ function SessionView({
       owner.id,
       withoutAgents,
     );
-    if (!controller.signal.aborted) setState(result);
+    if (!controller.signal.aborted) {
+      setUnsaved(
+        result.kind === "observed" && !remember(owner.id, result.evidence, withoutAgents),
+      );
+      setState(result);
+    }
   }
   return (
     <>
@@ -329,6 +336,7 @@ function SessionView({
           {state.reason}
         </p>
       )}
+      {unsaved && <p role="alert">This check could not be saved in history.</p>}
       <Evidence
         runDirect={() => start("Check both publications.", true)}
         owner={owner}
@@ -382,11 +390,13 @@ function SessionView({
 }
 export function Workspace({ initial }: { initial: Approval }) {
   const [owner, setOwner] = useState(initial);
+  const [past, setPast] = useState(location.hash === "#history");
   const [publishing, setPublishing] = useState(location.hash === "#publishers");
   const [editor, setEditor] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     function navigate() {
+      setPast(location.hash === "#history");
       setPublishing(location.hash === "#publishers");
       setEditor(false);
       setNotice("");
@@ -414,11 +424,14 @@ export function Workspace({ initial }: { initial: Approval }) {
             </svg>
             Echo
           </span>
-          <a href="#workspace" aria-current={!publishing ? "page" : undefined}>
+          <a href="#workspace" aria-current={!publishing && !past ? "page" : undefined}>
             Workspace
           </a>
           <a href="#publishers" aria-current={publishing ? "page" : undefined}>
             Publishers
+          </a>
+          <a href="#history" aria-current={past ? "page" : undefined}>
+            History
           </a>
           <span className={styles.demo}>Demo event</span>
           <span>{editor && publishing ? "Venue editor" : "Organizer"}</span>
@@ -430,7 +443,9 @@ export function Workspace({ initial }: { initial: Approval }) {
             {notice}
           </p>
         )}
-        {publishing ? (
+        {past ? (
+          <History demo={owner.id} />
+        ) : publishing ? (
           <Publishers
             owner={owner}
             onSave={onSave}
