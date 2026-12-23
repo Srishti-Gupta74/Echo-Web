@@ -173,12 +173,15 @@ async function reviews(req: Request, env: Bindings, url: URL) {
 }
 
 export function service(
-  site: Site,
+  site: Site | { origin: string; page: string },
   documents: Record<string, unknown> = {},
   render?: (shell: Response, publication: Response, id?: string) => Promise<Response>,
 ) {
-  const commands =
-    site === "organizer"
+  const directory = typeof site === "object";
+  const templateUrl = directory ? site.origin + site.page : sites[site];
+  const commands = directory
+    ? []
+    : site === "organizer"
       ? ["/manage/start", "/manage/save", "/manage/access"]
       : ["/editor/status", "/editor/release"];
   const resources =
@@ -187,7 +190,7 @@ export function service(
       : ["/publication.json", sites.calendar, "/rooms.json"];
   async function route(req: Request, env: Bindings, url: URL) {
     const path = url.pathname;
-    if (url.origin !== sites[site]) throw new Problem(403);
+    if (url.origin !== (directory ? site.origin : sites[site])) throw new Problem(403);
     if (
       site === "venue" &&
       ["/review/prepare", "/review/decide", "/review/status"].includes(path)
@@ -202,6 +205,7 @@ export function service(
             "Access-Control-Allow-Headers": "Authorization, Content-Type",
           },
         });
+      if (directory) throw new Problem(403);
       return control(req, env, site, url);
     }
     if (path === "/api/v1/chat/completions") return local(req);
@@ -213,7 +217,7 @@ export function service(
       if (id !== null && (!demoId.safeParse(id).success || url.searchParams.size !== 1)) {
         if (page)
           return page(
-            await env.ASSETS.fetch(new Request(url.origin)),
+            await env.ASSETS.fetch(new Request(templateUrl)),
             new Response(null, { status: 400 }),
           );
         throw new Problem(400);
@@ -226,13 +230,15 @@ export function service(
       const record = store(env, id ?? "sample");
       if (page) {
         const [shell, publication] = await Promise.all([
-          env.ASSETS.fetch(new Request(url.origin)),
+          env.ASSETS.fetch(new Request(templateUrl)),
           record.fetch("https://state/publication.json").catch(fail),
         ]);
         return page(shell, publication, id ?? undefined);
       }
       return record.fetch(`https://state${path}`);
     }
+    if (directory && !path.startsWith("/runtime/") && !path.startsWith("/assets/"))
+      throw new Problem(404);
     return env.ASSETS.fetch(req);
   }
   return {
