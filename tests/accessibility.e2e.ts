@@ -61,3 +61,20 @@ test("retains focus and readable dialogs at narrow widths in forced colors", asy
     true,
   );
 });
+
+test("keeps evidence usable at desktop and enlarged display sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 760 });
+  await page.goto("/");
+  await page.getByText("Check publications").click();
+  await page.getByText("Allow once").click();
+  await page.getByText("Review correction").waitFor();
+  await expect(page.getByRole("textbox", { name: /Ask Echo/ })).toBeInViewport();
+  await page.getByText("Inspect evidence").press("Enter");
+  for (const width of [960, 768, 580, 320]) {
+    await page.setViewportSize({ width, height: 600 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await expect(page.getByRole("link", { name: "Open page" })).toBeVisible();
+  }
+});

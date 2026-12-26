@@ -21,7 +21,8 @@ a {
   text-underline-offset: 0.2em;
 }
 button span {
-  font-size: 1.45rem;
+  font-size: 1.3rem;
+  line-height: 1;
   vertical-align: middle;
   margin-right: 0.45rem;
 }
@@ -69,11 +70,12 @@ td a {
 .bar a {
   padding: 1rem 0.25rem 0.85rem;
   color: inherit;
-  font-weight: 650;
+  font-weight: 500;
   text-decoration: none;
   border-bottom: 4px solid transparent;
 }
 .bar a[aria-current] {
+  font-weight: 700;
   border-color: var(--accent);
 }
 .saved {
@@ -96,7 +98,7 @@ select:focus-visible {
 }
 main {
   max-width: 75rem;
-  padding: 2.15rem var(--gutter) 1.1rem;
+  padding: 1.75rem var(--gutter) 1rem;
   min-height: calc(100dvh - 3.75rem);
   display: flex;
   flex-direction: column;
@@ -126,7 +128,7 @@ h1 {
   font-size: clamp(2rem, 4.4vw, 3.25rem);
   line-height: 1.12;
   margin: 1.25rem 0 0.75rem;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.033em;
 }
 
 .room {
@@ -171,7 +173,7 @@ td {
 }
 td code {
   color: #101318;
-  font-size: 1.4em;
+  font-size: 1.5em;
 }
 .publication {
   gap: 1rem;
@@ -705,5 +707,35 @@ details[open] dd {
   }
   dialog .actions button {
     white-space: normal;
+  }
+}
+
+@media (min-width: 48.01rem) and (max-height: 52rem) {
+  main {
+    padding-block: 1.25rem 0.75rem;
+  }
+  h1 {
+    margin: 0.85rem 0 0.5rem;
+  }
+  .controls {
+    margin-bottom: 1.25rem;
+  }
+  .changes {
+    padding-block: 0.8rem;
+  }
+  .changes .primary {
+    padding-block: 0.65rem;
+  }
+  summary {
+    padding-block: 0.75rem;
+  }
+  .command {
+    padding-top: 0.8rem;
+  }
+  .command > form {
+    padding-block: 0.3rem;
+  }
+  .mode {
+    margin-bottom: 0.3rem;
   }
 }
