@@ -80,3 +80,19 @@ it("keeps the reviewed effect and lookup while removing full identifiers", () =>
   expect(JSON.stringify(item)).not.toContain(demo);
   expect(replay(item).agrees).toBe(true);
 });
+
+it("rejects substituted sources and private query strings on import", () => {
+  const item = receipt(data, "direct");
+  const reading = item.data.readings[0];
+  if (!reading) throw Error();
+  for (const url of [
+    calendarUrl(demo),
+    reading.url + "#other",
+    new URL(reading.url).origin + "/",
+    "https://other.example/event.ics",
+  ]) {
+    expect(() =>
+      replay({ ...item, data: { ...item.data, readings: [{ ...reading, url }] } }),
+    ).toThrow();
+  }
+});

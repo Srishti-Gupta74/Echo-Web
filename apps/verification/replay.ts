@@ -21,7 +21,19 @@ const comparison = z.union([
   }),
   z.strictObject({ result: z.literal("unknown"), reason: label }),
 ]);
-const observation = z.strictObject({ channel, url: z.url(), at: time, comparison });
+function source(origin: string, kind: "page" | "calendar") {
+  if (!registered(origin)) throw Error();
+  return origin + (kind === "calendar" ? sites.calendar : "/");
+}
+const observation = z
+  .strictObject({ channel, url: z.url(), at: time, comparison })
+  .refine((r) => {
+    try {
+      return r.url === source(new URL(r.url).origin, r.channel);
+    } catch {
+      return false;
+    }
+  });
 const evidence = z.strictObject({
   goal: release,
   latest: release.nullable(),
@@ -110,12 +122,9 @@ export function receipt(
 ) {
   const readings = data.readings.map((r) => {
     const url = new URL(r.url);
-    if (
-      !registered(url.origin) ||
-      url.pathname !== (r.channel === "calendar" ? sites.calendar : "/")
-    )
-      throw Error();
-    return { ...r, url: url.origin + url.pathname };
+    const expected = source(url.origin, r.channel);
+    if (url.origin + url.pathname !== expected) throw Error();
+    return { ...r, url: expected };
   });
   const safe = evidence.parse({ ...data, readings });
   return format.parse({
