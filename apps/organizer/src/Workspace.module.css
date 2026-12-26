@@ -665,15 +665,45 @@ details[open] dd {
 }
 
 @media (max-width: 32rem) {
-  .options dialog .actions {
+  dialog .actions {
     align-items: stretch;
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 0.65rem;
   }
-  .options dialog {
+  dialog {
     padding: 1.2rem;
   }
-  .options dialog button {
+  dialog button {
     font-size: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .bar a[aria-current] {
+    border-color: Highlight;
+  }
+  .primary,
+  .highlight {
+    border: 2px solid ButtonText;
+  }
+  .notice {
+    border-inline-start: 4px solid CanvasText;
+  }
+  .status::before {
+    border: 1px solid CanvasText;
+  }
+}
+@media (max-width: 32rem) {
+  .mode {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+  .settingsForm,
+  .settingsForm label {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  dialog .actions button {
+    white-space: normal;
   }
 }

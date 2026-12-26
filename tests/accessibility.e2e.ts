@@ -37,3 +37,27 @@ for (const port of [5174, 5175]) {
     await audit(page);
   });
 }
+
+test("retains focus and readable dialogs at narrow widths in forced colors", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/");
+  for (const name of ["Model settings", "Change room", "Check publications"]) {
+    const trigger = page.getByRole("button", { name, exact: true });
+    await trigger.press("Enter");
+    const modal = page.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    expect(await modal.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(
+      name === "Check publications"
+        ? page.getByRole("button", { name: "Check again" })
+        : trigger,
+    ).toBeFocused();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+});
