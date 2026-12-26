@@ -32,3 +32,31 @@ test("replays a saved check offline and flags a changed verdict", async ({ page,
     true,
   );
 });
+
+test("one damaged snapshot cannot replace or hide verified local history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Check publications").click();
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toContainText("A-101");
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("echo.checks."));
+    if (!key) throw Error();
+    const [item] = JSON.parse(localStorage.getItem(key) ?? "[]");
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        null,
+        {
+          ...item,
+          check: crypto.randomUUID(),
+          decision: { ...item.decision, result: "matches" },
+        },
+        item,
+        item,
+      ]),
+    );
+  });
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByRole("button", { name: "Replay check" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("differs");
+});

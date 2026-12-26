@@ -12,7 +12,14 @@ function key(demo: string) {
 function list(demo: string): Snapshot[] {
   const items: unknown = JSON.parse(localStorage.getItem(key(demo)) ?? "[]");
   if (!Array.isArray(items)) throw Error();
-  return items.slice(0, 12).map((item) => replay(item).item);
+  const valid: Snapshot[] = [];
+  for (const raw of items.slice(0, 12)) {
+    try {
+      const { item, agrees } = replay(raw);
+      if (agrees && !valid.some((entry) => entry.check === item.check)) valid.push(item);
+    } catch {}
+  }
+  return valid;
 }
 export function remember(demo: string, data: Evidence, direct: boolean) {
   try {
