@@ -160,3 +160,30 @@ test("a superseded request cannot replace the latest decision", async ({ page })
   await page.getByText("Decline").click();
   await expect(page.getByRole("heading")).toHaveText("The venue was not contacted.");
 });
+
+test("selects the exact peer name in a multi-network manifest and refuses duplicates", async ({
+  page,
+}) => {
+  const requests = observe(page);
+  let duplicate = false;
+  await page.route(manifest, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.networks.unshift({
+      ...data.networks[0],
+      name: duplicate ? "venue_calendar" : "other",
+      hocon: "other.json",
+    });
+    await route.fulfill({ response, json: data });
+  });
+  await ask(page);
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toHaveText("The calendar still lists A-101.");
+  expect(requests.map((r) => r.url()).slice(0, 2)).toEqual([manifest, network]);
+  duplicate = true;
+  requests.length = 0;
+  await page.getByText("Check again").click();
+  await page.getByText("Allow once").click();
+  await expect(page.getByRole("alert")).toContainText("requested network");
+  expect(requests.map((r) => r.url())).toEqual([manifest]);
+});

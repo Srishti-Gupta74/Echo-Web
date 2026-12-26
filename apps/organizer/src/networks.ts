@@ -70,13 +70,24 @@ export async function loadNetwork(
   const manifest = z
     .strictObject({
       protocol_name: z.literal("nsdeploy"),
-      networks: z.tuple([
-        z.strictObject({
-          name: z.literal(name),
-          front_man: z.literal(front),
-          hocon: z.literal(`${name}.json`),
+      networks: z
+        .array(
+          z.strictObject({
+            name: z.string().regex(/^[\w-]{1,80}$/),
+            front_man: description,
+            hocon: description,
+          }),
+        )
+        .min(1)
+        .max(32)
+        .refine((entries) => {
+          const selected = entries.filter((e) => e.name === name);
+          return (
+            selected.length === 1 &&
+            selected[0]?.front_man === front &&
+            selected[0].hocon === name + ".json"
+          );
         }),
-      ]),
       llm_router: z.object({
         base_url: local ? z.literal(`${base}/api/v1`) : z.url(),
         model: description,
@@ -106,7 +117,7 @@ export async function loadNetwork(
       max_steps: z.int().min(1).max(4),
       tools: local ? localTools : peerTools,
     })
-    .safeParse(await readJson(`${base}/${manifest.data.networks[0].hocon}`, signal));
+    .safeParse(await readJson(`${base}/${name}.json`, signal));
   if (!config.success)
     throw new CheckError("The agent definition is invalid or requests an unsupported action.");
   if (local) config.data.tools[0].tools = ["schedule", selected];
