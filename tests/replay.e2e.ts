@@ -60,3 +60,27 @@ test("one damaged snapshot cannot replace or hide verified local history", async
   await expect(page.getByRole("button", { name: "Replay check" })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2 })).toContainText("differs");
 });
+
+test("repairs unreadable local history without affecting other browser data", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Check calendar").click();
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toContainText("A-101");
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("echo.checks."));
+    if (!key) throw Error();
+    localStorage.setItem(key, "[");
+    localStorage.setItem("echo.checks.other", "[]");
+  });
+  await page.getByText("History", { exact: true }).click();
+  await expect(page.getByText("Saved receipts are unavailable.")).toBeVisible();
+  await page.getByText("Clear local history").click();
+  await page.getByText("Keep checks").click();
+  await page.getByText("Clear local history").click();
+  await page.getByRole("button", { name: "Remove saved checks" }).click();
+  await page.reload();
+  await expect(page.getByText("No checks saved yet.")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("echo.checks.other"))).toBe("[]");
+});

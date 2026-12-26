@@ -82,7 +82,7 @@ function Replay({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 export function History({ demo }: { demo: string }) {
-  const [items] = useState(() => {
+  const [items, setItems] = useState(() => {
     try {
       return list(demo);
     } catch {
@@ -91,6 +91,18 @@ export function History({ demo }: { demo: string }) {
   });
   const [selected, select] = useState<Snapshot | null>(null);
   const [error, report] = useState("");
+  const [confirming, confirm] = useState(false);
+  function clear() {
+    try {
+      localStorage.removeItem(key(demo));
+      setItems([]);
+      select(null);
+      confirm(false);
+      report("");
+    } catch {
+      report("This browser could not clear saved checks.");
+    }
+  }
   async function restore(file: File) {
     select(null);
     try {
@@ -123,6 +135,30 @@ export function History({ demo }: { demo: string }) {
           />
         </label>
       </p>
+      {(items === null || items.length > 0) && (
+        <section className={styles.receipts}>
+          {confirming ? (
+            <>
+              <p>
+                Remove saved checks for this demo on this device? This keeps venue decisions,
+                downloads and public releases.
+              </p>
+              <div className={styles.options}>
+                <button type="button" onClick={() => confirm(false)}>
+                  Keep checks
+                </button>
+                <button type="button" onClick={clear}>
+                  Remove saved checks
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="button" className={styles.settings} onClick={() => confirm(true)}>
+              Clear local history
+            </button>
+          )}
+        </section>
+      )}
       {error && <p role="alert">{error}</p>}
       {selected && <Replay snapshot={selected} />}
       {!items ? (
