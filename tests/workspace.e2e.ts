@@ -40,3 +40,14 @@ test("shows the organizer release without claiming a public read", async ({
   ).toBe(true);
   expect(external).toEqual([]);
 });
+
+test("updates title, landmark focus and navigation on browser back", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByText("History").click();
+  await expect(page).toHaveTitle("History · Echo");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveTitle("Workspace · Echo");
+  await expect(nav.locator("[aria-current]")).toHaveText("Workspace");
+});

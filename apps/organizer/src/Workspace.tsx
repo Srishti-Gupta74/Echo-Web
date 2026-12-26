@@ -399,17 +399,34 @@ function SessionView({
     </>
   );
 }
+function currentPage() {
+  switch (location.hash) {
+    case "#history":
+      return "History";
+    case "#publishers":
+      return "Publishers";
+    default:
+      return "Workspace";
+  }
+}
 export function Workspace({ initial }: { initial: Approval }) {
   const [owner, setOwner] = useState(initial);
   const [partner, selectPartner] = useState<Partner>(primary);
-  const [past, setPast] = useState(location.hash === "#history");
-  const [publishing, setPublishing] = useState(location.hash === "#publishers");
+  const [page, setPage] = useState(currentPage);
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  const past = page === "History";
+  const publishing = page === "Publishers";
+  useLayoutEffect(() => {
+    document.title = page + " · Echo";
+    if (!first.current) main.current?.focus({ preventScroll: true });
+    first.current = false;
+  }, [page]);
   const [editor, setEditor] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     function navigate() {
-      setPast(location.hash === "#history");
-      setPublishing(location.hash === "#publishers");
+      setPage(currentPage());
       setEditor(false);
       setNotice("");
       window.scrollTo(0, 0);
@@ -420,7 +437,7 @@ export function Workspace({ initial }: { initial: Approval }) {
   function onSave(next: Approval, message: string) {
     if (publishing) {
       history.replaceState(null, "", "#workspace");
-      setPublishing(false);
+      setPage("Workspace");
       setEditor(false);
     }
     setOwner(next);
@@ -436,20 +453,22 @@ export function Workspace({ initial }: { initial: Approval }) {
             </svg>
             Echo
           </span>
-          <a href="#workspace" aria-current={!publishing && !past ? "page" : undefined}>
-            Workspace
-          </a>
-          <a href="#publishers" aria-current={publishing ? "page" : undefined}>
-            Publishers
-          </a>
-          <a href="#history" aria-current={past ? "page" : undefined}>
-            History
-          </a>
+          <nav aria-label="Main">
+            {["Workspace", "Publishers", "History"].map((label) => (
+              <a
+                key={label}
+                href={"#" + label.toLowerCase()}
+                aria-current={page === label ? "page" : undefined}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
           <span className={styles.demo}>Demo event</span>
           <span>{editor && publishing ? "Venue editor" : "Organizer"}</span>
         </div>
       </header>
-      <main id="workspace">
+      <main id="workspace" ref={main} tabIndex={-1}>
         {notice && (
           <p role="status" className={styles.saved}>
             {notice}

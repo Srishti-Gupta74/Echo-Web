@@ -62,6 +62,10 @@ header {
 td a {
   white-space: nowrap;
 }
+.bar nav {
+  display: flex;
+  gap: inherit;
+}
 .bar a {
   padding: 1rem 0.25rem 0.85rem;
   color: inherit;
@@ -230,15 +234,16 @@ dt {
   .brand svg {
     width: 1.25rem;
   }
-  .bar a {
+  .bar nav {
     order: 1;
-    margin-right: auto;
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .bar a {
     padding: 0.8rem 0 0.6rem;
   }
-  .bar::after {
-    content: "";
-    flex-basis: 100%;
-  }
+
   main {
     padding-top: 1.75rem;
   }
