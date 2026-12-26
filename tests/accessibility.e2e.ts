@@ -78,3 +78,23 @@ test("keeps evidence usable at desktop and enlarged display sizes", async ({ pag
     await expect(page.getByRole("link", { name: "Open page" })).toBeVisible();
   }
 });
+
+test("reflows enlarged evidence and navigation without horizontal panning", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.getByText("Check publications").click();
+  await page.getByText("Allow once").click();
+  await page.getByText("Inspect evidence").click();
+  for (const scale of [2, 4]) {
+    await page.evaluate((n) => {
+      document.documentElement.style.zoom = String(n);
+    }, scale);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await expect(page.getByRole("button", { name: "Review correction" })).toBeVisible();
+    await expect(page.getByText(/coordinator → schedule/)).toBeVisible();
+  }
+});
