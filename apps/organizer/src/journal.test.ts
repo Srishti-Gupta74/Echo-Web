@@ -37,6 +37,9 @@ it("restores unconfirmed operations without storing credentials or accepting a d
     second.save(review, "lookup", { ...result, review: { ...review, expires: 100 } }),
   ).toThrow();
   second.save(review, "lookup", result);
+  expect(() =>
+    second.save(review, "reply", { review, at: 123000, status: "declined", edition: null }),
+  ).toThrow();
   expect(first.read().some(pending)).toBe(false);
   expect(first.read()[0]?.reply).toBeNull();
   expect(journal("a".repeat(64), storage).read()).toEqual([]);

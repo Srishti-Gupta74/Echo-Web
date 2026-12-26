@@ -4,11 +4,20 @@ import { endpoint } from "../../reviewLink";
 import { editorKey } from "./publishing";
 import { readJson } from "./transport";
 
-const entry = z.strictObject({
-  review: proposal,
-  reply: record.nullable(),
-  lookup: record.nullable(),
-});
+const entry = z
+  .strictObject({
+    review: proposal,
+    reply: record.nullable(),
+    lookup: record.nullable(),
+  })
+  .refine(
+    ({ reply, lookup }) =>
+      !reply ||
+      !lookup ||
+      reply.status === "review" ||
+      lookup.status === "review" ||
+      reply.status === lookup.status,
+  );
 export type Entry = z.infer<typeof entry>;
 export function latestDecision(item: Entry) {
   return item.lookup?.status === "review" && item.reply
