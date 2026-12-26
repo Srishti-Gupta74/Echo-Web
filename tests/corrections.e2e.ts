@@ -168,3 +168,31 @@ test("leaving a pending recovery before access arrives stops venue contact", asy
   await expect(page.getByText(/Editor declined/)).toBeVisible();
   expect(statuses).toEqual([]);
 });
+
+test("a corrected download is visible in a separate clean browser", async ({
+  page,
+  browser,
+}) => {
+  const editor = await review(page);
+  const link = await page.getByRole("link", { name: "Open page" }).getAttribute("href");
+  if (!link) throw Error();
+  const visitor = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const reader = await visitor.newPage();
+    await reader.goto(link);
+    const path = await reader.locator("#file").getAttribute("href");
+    if (!path) throw Error();
+    const file = async () => (await visitor.request.get(path)).text();
+    expect(await file()).toContain("LOCATION:A-101");
+    await editor.getByText("Approve and publish").click();
+    await expect(page.locator("h1")).toHaveText("Both publications match B-204.");
+    await reader.reload();
+    await expect(reader.locator("#room")).toHaveText("B-204");
+    const current = await file();
+    expect(current).toContain("LOCATION:B-204");
+    expect(current).toContain("SEQUENCE:8");
+    expect(await visitor.cookies()).toEqual([]);
+  } finally {
+    await visitor.close();
+  }
+});
