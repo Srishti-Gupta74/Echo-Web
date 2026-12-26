@@ -4,7 +4,7 @@ export const label = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^[^\r\n]+$/)
+  .refine((value) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value))
   .refine((value) => value.trim() === value);
 const utc = z.iso.datetime({ precision: 0 }).refine((value) => value.endsWith("Z"));
 export const release = z

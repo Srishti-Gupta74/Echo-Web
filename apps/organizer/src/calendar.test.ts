@@ -45,6 +45,7 @@ it.each([
     "",
     "LOCATION:",
     "LOCATION:   ",
+    "LOCATION:B-\u2066204",
     "LOCATION:X\nLOCATION:Y",
     "STATUS:CANCELLED",
     "RRULE:FREQ=WEEKLY",
