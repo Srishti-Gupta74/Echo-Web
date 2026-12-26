@@ -79,6 +79,16 @@ it("keeps the reviewed effect and lookup while removing full identifiers", () =>
   expect(JSON.stringify(item)).not.toContain(review.id);
   expect(JSON.stringify(item)).not.toContain(demo);
   expect(replay(item).agrees).toBe(true);
+  const row = item.history[0];
+  if (!row?.lookup) throw Error();
+  for (const lookup of [
+    { ...row.lookup, edition: 19 },
+    { ...row.lookup, status: "expired", edition: null },
+  ]) {
+    expect(() =>
+      replay({ ...item, history: [{ ...row, reply: row.lookup, lookup }] }),
+    ).toThrow();
+  }
 });
 
 it("rejects substituted sources and private query strings on import", () => {

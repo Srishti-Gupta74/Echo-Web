@@ -77,23 +77,39 @@ const decision = z.strictObject({
 const observationStatus = z
   .strictObject({ at: time, status: outcome, edition: time.nullable() })
   .nullable();
-const history = z.strictObject({
-  ref: z.string().regex(/^[0-9a-f]{8}$/),
-  change: z
-    .object({
-      uid: label,
-      revision: time,
-      version: time,
-      before: label,
-      after: label,
-      catalog: time,
-      policy: effect.shape.policy,
-    })
-    .strict(),
-  expires: time,
-  reply: observationStatus,
-  lookup: observationStatus,
-});
+const history = z
+  .strictObject({
+    ref: z.string().regex(/^[0-9a-f]{8}$/),
+    change: z
+      .object({
+        uid: label,
+        revision: time,
+        version: time,
+        before: label,
+        after: label,
+        catalog: time,
+        policy: effect.shape.policy,
+      })
+      .strict(),
+    expires: time,
+    reply: observationStatus,
+    lookup: observationStatus,
+  })
+  .refine(({ change, reply, lookup }) => {
+    const valid = [reply, lookup].every(
+      (r) =>
+        !r ||
+        (r.status === "committed" ? r.edition === change.version + 1 : r.edition === null),
+    );
+    return (
+      valid &&
+      (!reply ||
+        !lookup ||
+        reply.status === "review" ||
+        lookup.status === "review" ||
+        reply.status === lookup.status)
+    );
+  });
 type Trail = { review: Proposal; reply: Operation | null; lookup: Operation | null };
 function redact({ review, reply, lookup }: Trail) {
   const { uid, revision, version, before, after, catalog, policy } = review.change;
@@ -110,15 +126,23 @@ function redact({ review, reply, lookup }: Trail) {
     lookup: response(lookup),
   };
 }
-const format = z.strictObject({
-  schema: z.literal(1),
-  history: z.array(history).max(5).default([]),
-  check: z.uuidv4(),
-  clock: time,
-  reader: z.enum(["direct", "delegated"]),
-  data: evidence,
-  decision,
-});
+const format = z
+  .strictObject({
+    schema: z.literal(1),
+    history: z.array(history).max(5).default([]),
+    check: z.uuidv4(),
+    clock: time,
+    reader: z.enum(["direct", "delegated"]),
+    data: evidence,
+    decision,
+  })
+  .refine(({ data, history }) =>
+    history.every(
+      ({ change }) =>
+        change.uid === data.goal.uid &&
+        change.policy.destination === data.policy?.catalog.origin,
+    ),
+  );
 function summarize(data: Evidence, clock: number) {
   const { result, rows } = evaluate(data, clock);
   return {
