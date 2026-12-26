@@ -136,3 +136,35 @@ test("failure before dispatch leaves the calendar unchanged and prevents automat
   await expect(page.locator("h1")).toHaveText("One publication still lists A-101.");
   expect(attempts).toBe(1);
 });
+
+test("leaving a pending recovery before access arrives stops venue contact", async ({
+  page,
+  context,
+}) => {
+  const editor = await review(page);
+  const other = await context.newPage();
+  await other.goto("/");
+  let release = () => {};
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await other.route("**/manage/access?*", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  const statuses: string[] = [];
+  other.on("request", (r) => {
+    if (r.url().includes("/review/status")) statuses.push(r.method());
+  });
+  const pending = other.waitForRequest("**/manage/access?*");
+  await other.getByText("Check status and publications").click();
+  await pending;
+  await other.getByRole("link", { name: "History" }).click();
+  await expect(other.locator("h1")).toHaveText("Check history");
+  const received = other.waitForResponse("**/manage/access?*");
+  release();
+  await received;
+  await editor.getByText("Decline", { exact: true }).click();
+  await expect(page.getByText(/Editor declined/)).toBeVisible();
+  expect(statuses).toEqual([]);
+});

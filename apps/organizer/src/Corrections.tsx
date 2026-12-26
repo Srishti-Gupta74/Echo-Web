@@ -72,7 +72,9 @@ export function Corrections({
     const active = new AbortController();
     controller.current = active;
     try {
-      journal(demo).save(review, "lookup", await lookup(review));
+      const result = await lookup(review, active.signal);
+      active.signal.throwIfAborted();
+      journal(demo).save(review, "lookup", result);
       refresh();
     } catch {
       setNotice("Status unavailable. No publication was retried.");

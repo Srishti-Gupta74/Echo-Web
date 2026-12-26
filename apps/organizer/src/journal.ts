@@ -64,13 +64,19 @@ export function journal(demo: string, storage: Storage = localStorage) {
   }
   return { read, save };
 }
-export async function lookup(review: Proposal) {
+export async function lookup(review: Proposal, signal: AbortSignal) {
+  signal.throwIfAborted();
   const { demo } = review.change;
   const key = await editorKey(demo);
+  signal.throwIfAborted();
   const reply = record.parse(
-    await readJson(endpoint("status", demo, review.id), AbortSignal.timeout(8000), {
-      headers: { Authorization: `Bearer ${key}` },
-    }),
+    await readJson(
+      endpoint("status", demo, review.id),
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+      {
+        headers: { Authorization: `Bearer ${key}` },
+      },
+    ),
   );
   if (!sameReview(review, reply.review)) throw Error();
   return reply;
