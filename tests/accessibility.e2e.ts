@@ -133,3 +133,18 @@ test("reviews and declines with the keyboard in an enlarged venue window", async
   await expect(editor.getByText("Return to Echo")).toBeFocused();
   await expect(page.getByText(/Editor declined/)).toBeVisible();
 });
+
+test("a failed calendar read keeps keyboard focus on the retry action", async ({ page }) => {
+  await page.route("**/workshop.ics?*", (r) => r.fulfill({ status: 503 }), { times: 1 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Check calendar" }).press("Enter");
+  await page.getByRole("button", { name: "Allow once" }).press("Enter");
+  await expect(page.getByRole("alert")).toContainText("calendar is unavailable");
+  const retry = page.getByRole("button", { name: "Check again" });
+  await expect(retry).toBeFocused();
+  await audit(page);
+  await page.keyboard.press("Enter");
+  await page.getByText("Allow once").press("Enter");
+  await expect(page.locator("h1")).toContainText("A-101");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

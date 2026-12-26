@@ -312,11 +312,12 @@ function SessionView({
           <button
             type="button"
             className={styles.settings}
-            onClick={() =>
+            onClick={() => {
+              checkButton.current?.focus({ preventScroll: true });
               start(
                 scope === "both" ? "Check the workshop calendar." : "Check both publications.",
-              )
-            }
+              );
+            }}
           >
             {scope === "both" ? "Check calendar" : "Check publications"}
           </button>
