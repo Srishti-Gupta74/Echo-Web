@@ -108,3 +108,28 @@ test("reflows enlarged evidence and navigation without horizontal panning", asyn
     await expect(page.getByText(/coordinator → schedule/)).toBeVisible();
   }
 });
+
+test("reviews and declines with the keyboard in an enlarged venue window", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Check publications").press("Enter");
+  await page.getByText("Allow once").press("Enter");
+  await page.getByText("Review correction").press("Enter");
+  await audit(page);
+  const popup = page.waitForEvent("popup");
+  await page.getByText("Continue as venue editor").press("Enter");
+  const editor = await popup;
+  await editor.locator("#rooms").waitFor();
+  await audit(editor);
+  await editor.setViewportSize({ width: 640, height: 780 });
+  await editor.evaluate(() => {
+    document.documentElement.style.zoom = "2";
+  });
+  expect(await editor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await editor.keyboard.press("Tab");
+  await expect(editor.getByText("Decline", { exact: true })).toBeFocused();
+  await editor.keyboard.press("Enter");
+  await expect(editor.getByText("Return to Echo")).toBeFocused();
+  await expect(page.getByText(/Editor declined/)).toBeVisible();
+});
