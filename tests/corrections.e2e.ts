@@ -61,6 +61,12 @@ test("recover a lost response using only status and publication reads after relo
   await expect(page.getByText("Attribution unresolved.")).toBeVisible();
   await recover.click();
   await expect(page.getByText(/public calendar matches the venue receipt/)).toBeVisible();
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByRole("button", { name: "Replay check" }).first()).toBeVisible();
+  await context.setOffline(true);
+  await page.getByText("Replay check").first().click();
+  await expect(page.getByRole("status")).toContainText("Replay agrees");
+  await expect(page.getByRole("status")).toContainText("Reply unconfirmed · Lookup committed");
   expect(statuses).toBe(2);
   expect(writes).toBe(1);
 });
