@@ -35,6 +35,16 @@ for (const port of [5174, 5175]) {
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.locator("h1").waitFor();
     await audit(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = "4";
+    });
+    await page.getByLabel("Ask about the calendar").fill("Where is the workshop?");
+    await page.getByText("Read calendar", { exact: true }).click();
+    await expect(page.locator("output")).toContainText("LOCATION:");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
   });
 }
 
