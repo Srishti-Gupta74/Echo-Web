@@ -94,3 +94,25 @@ for (const stream of [false, true]) {
     await expect(page.getByText(/Local interpreter ·/)).toBeVisible();
   });
 }
+
+test("an unavailable model offers a direct read with fresh consent", async ({ page }) => {
+  let models = 0,
+    peers = 0;
+  page.on("request", (req) => {
+    if (new URL(req.url()).port === "5174") peers++;
+  });
+  await page.route("**/api/v1/chat/completions", (route) => {
+    models++;
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto("/");
+  await page.getByText("Check publications").click();
+  await page.getByRole("button", { name: "Try both without agents" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Direct check");
+  expect(peers).toBe(0);
+  const before = models;
+  expect(before).toBeGreaterThan(0);
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toContainText("A-101");
+  expect(models).toBe(before);
+});

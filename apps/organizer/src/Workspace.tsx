@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { requestedScope } from "../../intent";
+import { intent, requestedScope } from "../../intent";
 import { type Partner, partners, primary } from "../../partners";
 import { type Approval, sites } from "../../publication";
 import { openReader } from "./bridge";
@@ -216,6 +216,7 @@ function SessionView({
   const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
   const checkButton = useRef<HTMLButtonElement>(null);
   const [scope, setScope] = useState<Scope>("both");
+  const [canRetryDirect, retryDirect] = useState(false);
   const [direct, setDirect] = useState(false);
   const [clock, setClock] = useState(Date.now);
   const evidence = observation?.evidence;
@@ -235,6 +236,7 @@ function SessionView({
   async function start(text: string, withoutAgents = false, authorized = false) {
     const target = requestedScope(text);
     setScope(target);
+    retryDirect(!withoutAgents && intent(text) === "calendar");
     setDirect(withoutAgents);
     active.current?.abort();
     const controller = new AbortController();
@@ -363,6 +365,15 @@ function SessionView({
       {state.kind === "unknown" && (
         <p className={styles.notice} role="alert">
           {state.reason}
+          {canRetryDirect && (
+            <button
+              type="button"
+              className={styles.settings}
+              onClick={() => start("Check both publications.", true)}
+            >
+              Try both without agents
+            </button>
+          )}
         </p>
       )}
       {unsaved && <p role="alert">This check could not be saved in history.</p>}
