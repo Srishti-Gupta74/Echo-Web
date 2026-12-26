@@ -1,6 +1,7 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { operation } from "./correction";
 import { interpret } from "./interpreter";
+import { partners } from "./partners";
 import { demoId, edit, event, sites } from "./publication";
 import { Ledger, Problem } from "./storage";
 
@@ -251,6 +252,26 @@ export function service(
       headers.set("X-Content-Type-Options", "nosniff");
       headers.set("Referrer-Policy", "no-referrer");
       headers.set("X-Frame-Options", "DENY");
+      headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+      if (headers.get("Content-Type")?.startsWith("text/html")) {
+        const connect =
+          site === "organizer"
+            ? ["'self'", ...partners.map((p) => p.origin), "https:"]
+            : ["'self'"];
+        headers.set(
+          "Content-Security-Policy",
+          [
+            "default-src 'none'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src 'self' data:",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+            "connect-src " + connect.join(" "),
+          ].join("; "),
+        );
+      }
       if (commands.includes(url.pathname) || url.pathname.startsWith("/review/")) {
         if (req.headers.get("origin") === origin)
           headers.set("Access-Control-Allow-Origin", origin);

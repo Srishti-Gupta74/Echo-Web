@@ -32,7 +32,7 @@ export function Developers({ owner }: { owner: Approval }) {
         venue’s room catalog, public page and calendar after consent. The links above stay on
         this site.
       </p>
-      <dl style={{ gridTemplateColumns: "1fr" }}>
+      <dl className={css.networks}>
         {partners.map((p) => (
           <div key={p.origin}>
             <dt>
