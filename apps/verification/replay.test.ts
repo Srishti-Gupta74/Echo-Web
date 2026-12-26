@@ -96,3 +96,18 @@ it("rejects substituted sources and private query strings on import", () => {
     ).toThrow();
   }
 });
+
+it("requires one publisher, one reading per target and a representable clock", () => {
+  const item = receipt(data, "direct");
+  const first = item.data.readings[0];
+  if (!first) throw Error();
+  for (const changes of [
+    { completed: Number.MAX_SAFE_INTEGER },
+    { scope: "both" },
+    { readings: [first, first] },
+    { readings: [{ ...first, at: 4 }] },
+    { readings: [{ ...first, url: first.url.replace(":5174", ":5175") }] },
+  ]) {
+    expect(() => replay({ ...item, data: { ...item.data, ...changes } })).toThrow();
+  }
+});

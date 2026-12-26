@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { effect, type Operation, outcome, type Proposal, sameReview } from "../correction";
-import { type Evidence, evaluate, policySchema } from "../organizer/src/decision";
+import { type Evidence, evaluate, policySchema, targets } from "../organizer/src/decision";
 import { label, release } from "../organizer/src/session";
 import { registered } from "../partners";
 import { channel, sites } from "../publication";
 
-const time = z.int().nonnegative();
+const time = z.int().nonnegative().max(8640000000000000);
 const status = z.enum(["matches", "differs", "unknown", "pending", "superseded"]);
 const comparison = z.union([
   z.strictObject({
@@ -34,15 +34,32 @@ const observation = z
       return false;
     }
   });
-const evidence = z.strictObject({
-  goal: release,
-  latest: release.nullable(),
-  started: time,
-  completed: time,
-  scope: z.enum(["both", "calendar"]),
-  readings: z.array(observation).max(2),
-  policy: policySchema.nullable(),
-});
+const evidence = z
+  .strictObject({
+    goal: release,
+    latest: release.nullable(),
+    started: time,
+    completed: time,
+    scope: z.enum(["both", "calendar"]),
+    readings: z.array(observation).max(2),
+    policy: policySchema.nullable(),
+  })
+  .refine(({ scope, started, completed, readings, policy }) => {
+    const origin = policy?.catalog.origin ?? URL.parse(readings[0]?.url ?? "")?.origin;
+    return (
+      started <= completed &&
+      readings.length === targets[scope].length &&
+      targets[scope].every((kind) =>
+        readings.some(
+          (r) =>
+            r.channel === kind &&
+            r.at >= started &&
+            r.at <= completed &&
+            r.url.startsWith(origin + "/"),
+        ),
+      )
+    );
+  });
 const decision = z.strictObject({
   result: z.union([status, z.literal("partial")]),
   rows: z
