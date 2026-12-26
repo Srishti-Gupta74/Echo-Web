@@ -5,6 +5,7 @@ import { type Approval, sites } from "../../publication";
 import { openReader } from "./bridge";
 import { Corrections } from "./Corrections";
 import { checkRoom, type Outcome } from "./check";
+import { Developers } from "./Developers";
 import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
 import { History, remember } from "./History";
 import { Publishers, RoomChange } from "./Management";
@@ -401,6 +402,8 @@ function SessionView({
 }
 function currentPage() {
   switch (location.hash) {
+    case "#developers":
+      return "Developers";
     case "#history":
       return "History";
     case "#publishers":
@@ -454,7 +457,7 @@ export function Workspace({ initial }: { initial: Approval }) {
             Echo
           </span>
           <nav aria-label="Main">
-            {["Workspace", "Publishers", "History"].map((label) => (
+            {["Workspace", "Publishers", "History", "Developers"].map((label) => (
               <a
                 key={label}
                 href={"#" + label.toLowerCase()}
@@ -474,7 +477,9 @@ export function Workspace({ initial }: { initial: Approval }) {
             {notice}
           </p>
         )}
-        {past ? (
+        {page === "Developers" ? (
+          <Developers owner={owner} />
+        ) : past ? (
           <History demo={owner.id} />
         ) : publishing ? (
           <>
