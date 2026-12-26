@@ -66,3 +66,26 @@ test("a failed network read never produces a comparison", async ({ page }) => {
   await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
   await expect(page.getByText("Differs", { exact: true })).toHaveCount(0);
 });
+
+test("stopping a slow check leaves no stale verdict or receipt", async ({ page }) => {
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/workshop.ics?*", async (route) => {
+    await pending;
+    await route.abort();
+  });
+  await page.goto("/");
+  await page.getByText("Check calendar").click();
+  const start = page.waitForRequest("**/workshop.ics?*");
+  await page.getByText("Allow once").click();
+  await start;
+  await page.getByRole("button", { name: "Stop check" }).press("Enter");
+  release();
+  await expect(page.locator("h1")).toHaveText("The check was stopped.");
+  await expect(page.getByText("Check again")).toBeFocused();
+  await expect(page.getByText("Unchecked")).toBeVisible();
+  await page.getByText("History", { exact: true }).click();
+  await expect(page.getByText("No checks saved yet.")).toBeVisible();
+});

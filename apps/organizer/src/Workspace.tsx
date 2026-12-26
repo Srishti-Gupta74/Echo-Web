@@ -23,13 +23,15 @@ const dateTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-type State = Outcome | { kind: "idle" | "loading" };
+type State = Outcome | { kind: "idle" | "loading" | "cancelled" };
 type Observation = Extract<State, { kind: "observed" }>;
 
 function headline(state: State, rows: Row[]) {
   switch (state.kind) {
     case "idle":
       return "The publications haven’t been checked.";
+    case "cancelled":
+      return "The check was stopped.";
     case "loading":
       return "Checking the workshop room…";
     case "declined":
@@ -212,6 +214,7 @@ function SessionView({
   const [question, setQuestion] = useState("");
   const observation = state.kind === "observed" ? state : undefined;
   const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
+  const checkButton = useRef<HTMLButtonElement>(null);
   const [scope, setScope] = useState<Scope>("both");
   const [direct, setDirect] = useState(false);
   const [clock, setClock] = useState(Date.now);
@@ -236,6 +239,7 @@ function SessionView({
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
+    setUnsaved(false);
     setState({ kind: "loading" });
     setPrompt(null);
     const result = await checkRoom(
@@ -289,6 +293,7 @@ function SessionView({
         </p>
         <div className={styles.choices}>
           <button
+            ref={checkButton}
             type="button"
             onClick={() =>
               start(
@@ -313,6 +318,19 @@ function SessionView({
           >
             {scope === "both" ? "Check calendar" : "Check publications"}
           </button>
+          {state.kind === "loading" && !prompt && (
+            <button
+              type="button"
+              className={styles.settings}
+              onClick={() => {
+                active.current?.abort();
+                setState({ kind: "cancelled" });
+                checkButton.current?.focus();
+              }}
+            >
+              Stop check
+            </button>
+          )}
         </div>
       </div>
       <Corrections
