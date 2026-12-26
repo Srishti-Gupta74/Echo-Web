@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loadNetwork, peer, venue } from "./networks";
-import { readText } from "./transport";
+import { readText, responseJson } from "./transport";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,5 +31,17 @@ it("rejects an unexpected media type", async () => {
   vi.stubGlobal("fetch", () => new Response("<p>unavailable</p>"));
   await expect(readText("file", new AbortController().signal, "text/calendar")).rejects.toThrow(
     "unavailable",
+  );
+});
+
+it("limits and strictly decodes management and review responses", async () => {
+  const headers = { "Content-Type": "Application/JSON; charset=utf-8" };
+  await expect(responseJson(new Response("{}", { headers }))).resolves.toEqual({});
+  await expect(responseJson(new Response("{}", {}))).rejects.toThrow();
+  await expect(
+    responseJson(new Response(Uint8Array.of(34, 255, 34), { headers })),
+  ).rejects.toThrow();
+  await expect(responseJson(Response.json({ value: "x".repeat(65536) }))).rejects.toThrow(
+    "64 KB",
   );
 });

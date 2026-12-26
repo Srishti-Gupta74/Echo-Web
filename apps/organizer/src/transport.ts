@@ -14,10 +14,13 @@ export async function readText(
     redirect: "error",
     referrerPolicy: "no-referrer",
   });
+  return boundedText(response, type);
+}
+export async function boundedText(response: Response, type: string) {
   if (
     !response.ok ||
     !response.body ||
-    response.headers.get("content-type")?.split(";")[0]?.trim() !== type
+    response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== type
   ) {
     await response.body?.cancel();
     throw new CheckError(
@@ -49,4 +52,8 @@ export async function readJson(
   init?: RequestInit,
 ): Promise<unknown> {
   return JSON.parse(await readText(url, signal, "application/json", init));
+}
+
+export async function responseJson(response: Response): Promise<unknown> {
+  return JSON.parse(await boundedText(response, "application/json"));
 }

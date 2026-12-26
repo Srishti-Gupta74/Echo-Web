@@ -1,4 +1,5 @@
 import { type Decision, type Proposal, record, sameReview } from "../correction";
+import { responseJson } from "../organizer/src/transport";
 import { event, sites } from "../publication";
 import { accept, endpoint, incoming } from "../reviewLink";
 
@@ -102,7 +103,7 @@ async function receive(e: MessageEvent) {
       referrerPolicy: "origin",
     });
     if (!response.ok) throw Error();
-    return record.parse(await response.json());
+    return record.parse(await responseJson(response));
   }
   try {
     const { review, status } = await send("prepare", change);

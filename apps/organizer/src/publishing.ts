@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { approval, demoId, type Edit, scoped, sites, venueState } from "../../publication";
-import { CheckError } from "./transport";
+import { CheckError, responseJson } from "./transport";
 
 async function send(path: string, data: Edit | Record<string, never>, key?: string) {
   const headers = new Headers({ "Content-Type": "application/json" });
@@ -24,7 +24,7 @@ async function send(path: string, data: Edit | Record<string, never>, key?: stri
     throw new CheckError(
       "This request could not be completed. Reload to check the last saved version.",
     );
-  return res.json() as Promise<unknown>;
+  return responseJson(res);
 }
 export function feedback(error: unknown) {
   return error instanceof CheckError
