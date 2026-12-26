@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
-export async function download(url: URL) {
+export async function download(url: URL, backup?: URL) {
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
-      response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000) });
+      const useBackup = attempt === 2 && backup;
+      response = await fetch(useBackup || url, {
+        headers: useBackup ? { Accept: "application/vnd.github.raw+json" } : {},
+        redirect: "manual",
+        signal: AbortSignal.timeout(15000),
+      });
     } catch (error) {
       if (attempt >= 2) throw error;
       await sleep(500 * 2 ** attempt);
@@ -22,9 +27,14 @@ export async function download(url: URL) {
 export function digest(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
-export async function verified(url: URL, expected: string, cached: Uint8Array | null) {
+export async function verified(
+  url: URL,
+  expected: string,
+  cached: Uint8Array | null,
+  backup?: URL,
+) {
   if (cached && digest(cached) === expected) return null;
-  const bytes = await download(url);
+  const bytes = await download(url, backup);
   if (digest(bytes) !== expected) throw Error(`Runtime integrity mismatch for ${url.pathname}`);
   return bytes;
 }

@@ -41,3 +41,20 @@ it("only reuses verified cached files and rejects corrupt replacements", async (
   );
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it("keeps the same digest when the final attempt uses a second upstream endpoint", async () => {
+  vi.useFakeTimers();
+  const backup = new URL("https://mirror.example/module");
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValue(new Response("different"));
+  vi.stubGlobal("fetch", request);
+  const check = expect(
+    verified(url, digest(Buffer.from("module")), null, backup),
+  ).rejects.toThrow("integrity mismatch");
+  await vi.runAllTimersAsync();
+  await check;
+  expect(request.mock.calls.map((call) => call[0])).toEqual([url, url, backup]);
+});

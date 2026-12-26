@@ -24,7 +24,10 @@ await Promise.all(
   Object.entries(files).map(async ([file, expected]) => {
     const target = new URL(file, directory);
     const cached = await readFile(target).catch(() => null);
-    const bytes = await verified(new URL(file, source), expected, cached);
+    const backup = new URL(
+      `https://api.github.com/repos/cognizant-ai-labs/agentic-web/contents/skills/agentify-website/runtime/${file}?ref=${revision}`,
+    );
+    const bytes = await verified(new URL(file, source), expected, cached, backup);
     if (bytes) await writeFile(target, bytes);
   }),
 );
