@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export async function download(url: URL) {
@@ -16,4 +17,14 @@ export async function download(url: URL) {
       throw new Error(`Runtime download failed for ${url.pathname} (${response.status})`);
     await sleep(500 * 2 ** attempt);
   }
+}
+
+export function digest(bytes: Uint8Array) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+export async function verified(url: URL, expected: string, cached: Uint8Array | null) {
+  if (cached && digest(cached) === expected) return null;
+  const bytes = await download(url);
+  if (digest(bytes) !== expected) throw Error(`Runtime integrity mismatch for ${url.pathname}`);
+  return bytes;
 }

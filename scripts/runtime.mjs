@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { download } from "./download.ts";
+import { verified } from "./download.ts";
 
 const revision = "588a6b150af31d513a3a8df1be2349d51eabeb58";
 const source = `https://raw.githubusercontent.com/cognizant-ai-labs/agentic-web/${revision}/skills/agentify-website/runtime/`;
@@ -20,18 +19,12 @@ const files = {
   "remote.js": "92e6d4101f621a009cf9cd84fff51263687785c088e4298767ad06b14aae2718",
 };
 
-function digest(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 await mkdir(new URL("generated/", directory), { recursive: true });
 await Promise.all(
   Object.entries(files).map(async ([file, expected]) => {
     const target = new URL(file, directory);
     const cached = await readFile(target).catch(() => null);
-    if (cached && digest(cached) === expected) return;
-    const bytes = await download(new URL(file, source));
-    if (digest(bytes) !== expected) throw new Error(`Runtime integrity mismatch for ${file}`);
-    await writeFile(target, bytes);
+    const bytes = await verified(new URL(file, source), expected, cached);
+    if (bytes) await writeFile(target, bytes);
   }),
 );

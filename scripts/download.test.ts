@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { download } from "./download";
+import { digest, download, verified } from "./download";
 
 const url = new URL("https://runtime.example/module");
 afterEach(() => {
@@ -27,4 +27,17 @@ it.each([302, 404, 503])("bounds retries for HTTP %i", async (status) => {
   await vi.runAllTimersAsync();
   await check;
   expect(request).toHaveBeenCalledTimes(status === 503 ? 3 : 1);
+});
+
+it("only reuses verified cached files and rejects corrupt replacements", async () => {
+  const request = vi.fn().mockResolvedValue(new Response("unexpected"));
+  vi.stubGlobal("fetch", request);
+  const cached = Buffer.from("module");
+  const expected = digest(cached);
+  expect(await verified(url, expected, cached)).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  await expect(verified(url, expected, Buffer.from("damaged"))).rejects.toThrow(
+    "integrity mismatch",
+  );
+  expect(request).toHaveBeenCalledTimes(1);
 });
