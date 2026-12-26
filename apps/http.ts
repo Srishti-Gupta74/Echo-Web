@@ -31,8 +31,7 @@ async function json(req: Request, max = 2048) {
     throw new Problem(400);
   const reader = req.body.getReader();
   let bytes = 0;
-  const decoder = new TextDecoder();
-  let value = "";
+  const chunks: Uint8Array[] = [];
   for (;;) {
     const next = await reader.read();
     if (next.done) break;
@@ -41,10 +40,16 @@ async function json(req: Request, max = 2048) {
       await reader.cancel();
       throw new Problem(413);
     }
-    value += decoder.decode(next.value, { stream: true });
+    chunks.push(next.value);
   }
   try {
-    return JSON.parse(value + decoder.decode()) as unknown;
+    const data = new Uint8Array(bytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)) as unknown;
   } catch {
     throw new Problem(400);
   }

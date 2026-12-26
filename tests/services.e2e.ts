@@ -217,3 +217,12 @@ test("a management request with ambiguous demo scope cannot edit either site", a
     owner.revision,
   );
 });
+
+test("invalid UTF-8 cannot reach the command interpreter", async ({ request }) => {
+  const res = await request.post("/manage/start", {
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: Buffer.from([123, 34, 120, 34, 58, 34, 255, 34, 125]),
+  });
+  expect(res.status()).toBe(400);
+  expect(res.headers()["set-cookie"]).toBeUndefined();
+});
