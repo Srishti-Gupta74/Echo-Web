@@ -96,3 +96,32 @@ test("rejects large and malformed receipt files offline", async ({ page, context
     await expect(page.getByRole("status")).toHaveCount(0);
   }
 });
+
+test("a slow imported file cannot overwrite a more recent selection", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Check calendar").click();
+  await page.getByText("Allow once").click();
+  await expect(page.locator("h1")).toContainText("A-101");
+  await page.getByRole("link", { name: "History" }).click();
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      await new Promise((resolve) =>
+        window.addEventListener("finish-read", resolve, { once: true }),
+      );
+      const value = await read.call(this);
+      requestAnimationFrame(() => document.body.setAttribute("data-finished", "true"));
+      return value;
+    };
+  });
+  await page.getByLabel("Replay a receipt").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{}"),
+  });
+  await page.getByText("Replay check").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-read")));
+  await expect(page.locator("body")).toHaveAttribute("data-finished", "true");
+  await expect(page.getByRole("status")).toContainText("Replay agrees");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
