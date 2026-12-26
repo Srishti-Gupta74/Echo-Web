@@ -31,7 +31,14 @@ export function provider(
   }
   if (!model.trim() || !/^[\x21-\x7e]{1,160}$/.test(model.trim()))
     throw new CheckError("Enter a model identifier.");
-  if (!/^[\x21-\x7e]{4,4096}$/.test(key) || model.includes(key) || endpoint.href.includes(key))
+  if (
+    !/^[\x21-\x7e]{4,4096}$/.test(key) ||
+    /["\\]/.test(key) ||
+    model.includes(key) ||
+    base.includes(key) ||
+    endpoint.href.includes(key) ||
+    decodeURIComponent(endpoint.href).includes(key)
+  )
     throw new CheckError("Enter the provider key only in the key field.");
   return Object.freeze({
     base: endpoint.href.replace(/\/+$/, ""),

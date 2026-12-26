@@ -57,3 +57,11 @@ it("refuses unsolicited calls and arguments", async () => {
     ).rejects.toThrow();
   }
 });
+
+it("rejects sensitive data hidden by URL or JSON encoding", () => {
+  const id = crypto.randomUUID();
+  const escaped = Array.from(id, (c) => "%" + c.charCodeAt(0).toString(16)).join("");
+  expect(() => provider("https://model.example/" + escaped, "chat", id)).toThrow();
+  expect(() => provider("https://model.example", "chat", id + '"')).toThrow();
+  expect(() => provider("https://model.example", "chat", id + "\\")).toThrow();
+});
