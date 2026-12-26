@@ -22,6 +22,8 @@ export function streamedCompletion(text: string) {
   let name = "";
   let args = "";
   let hasCall = false;
+  let ended = false;
+  let done = false;
   for (const event of text.split(/\r?\n\r?\n/)) {
     const data = event
       .split(/\r?\n/)
@@ -30,20 +32,29 @@ export function streamedCompletion(text: string) {
       .join("\n")
       .trim();
     if (!data) continue;
+    if (done) throw Error("Unexpected data after stream");
     if (data === "[DONE]") {
-      const tool_calls = hasCall
-        ? [{ id, type: "function", function: { name, arguments: args } }]
-        : [];
-      return { choices: [{ message: { content, tool_calls } }] };
+      done = true;
+      continue;
     }
     const frame = z
       .object({
         choices: z
-          .array(z.object({ delta, finish_reason: z.enum(["stop", "tool_calls"]).nullish() }))
+          .array(
+            z.object({
+              index: z.literal(0).optional(),
+              delta,
+              finish_reason: z.enum(["stop", "tool_calls"]).nullish(),
+            }),
+          )
           .max(1),
       })
       .parse(JSON.parse(data));
-    const part = frame.choices[0]?.delta;
+    const choice = frame.choices[0];
+    if (!choice) continue;
+    if (ended) throw Error("Unexpected second completion");
+    ended = !!choice.finish_reason;
+    const part = choice.delta;
     content += part?.content ?? "";
     const call = part?.tool_calls?.[0];
     if (!call) continue;
@@ -53,5 +64,9 @@ export function streamedCompletion(text: string) {
     name += call.function.name ?? "";
     args += call.function.arguments ?? "";
   }
-  throw new Error("Incomplete model stream");
+  if (!done) throw new Error("Incomplete model stream");
+  const tool_calls = hasCall
+    ? [{ id, type: "function", function: { name, arguments: args } }]
+    : [];
+  return { choices: [{ message: { content, tool_calls } }] };
 }

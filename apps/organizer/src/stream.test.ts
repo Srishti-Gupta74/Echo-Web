@@ -34,3 +34,13 @@ it("rejects a provider length limit even with a terminator", () => {
   const limited = 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n';
   expect(() => streamedCompletion(first + last + limited + done)).toThrow();
 });
+
+it("rejects extra choices or data after the end of a response", () => {
+  const stop = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n';
+  expect(() => streamedCompletion(stop + first + done)).toThrow();
+  expect(() => streamedCompletion(first + last + done + first)).toThrow();
+  expect(() =>
+    streamedCompletion(stop.replace('"delta"', '"index":1,"delta"') + done),
+  ).toThrow();
+  expect(() => streamedCompletion(stop + 'data: {"choices":[]}\n\n' + done)).not.toThrow();
+});
