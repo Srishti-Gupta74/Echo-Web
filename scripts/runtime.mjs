@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { download } from "./download.ts";
 
 const revision = "588a6b150af31d513a3a8df1be2349d51eabeb58";
 const source = `https://raw.githubusercontent.com/cognizant-ai-labs/agentic-web/${revision}/skills/agentify-website/runtime/`;
@@ -29,13 +30,7 @@ await Promise.all(
     const target = new URL(file, directory);
     const cached = await readFile(target).catch(() => null);
     if (cached && digest(cached) === expected) return;
-    const response = await fetch(new URL(file, source), {
-      redirect: "error",
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!response.ok)
-      throw new Error(`Runtime download failed for ${file} (${response.status})`);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const bytes = await download(new URL(file, source));
     if (digest(bytes) !== expected) throw new Error(`Runtime integrity mismatch for ${file}`);
     await writeFile(target, bytes);
   }),
