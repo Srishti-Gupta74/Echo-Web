@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:browser": "npm run build && playwright test",
     "test:storage": "npm run build && node tests/restart.ts",
+    "load": "node scripts/load.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:storage && playwright test",
     "dev:organizer": "node scripts/serve.mjs organizer",
     "dev:venue": "node scripts/serve.mjs venue"
