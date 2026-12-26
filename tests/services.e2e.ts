@@ -189,3 +189,31 @@ test("a scheduled release keeps serving the previous edition until its deadline"
     (await (await request.get(path(`${sites.venue}/rooms.json`))).json()).calendar,
   ).toBeNull();
 });
+
+test("a management request with ambiguous demo scope cannot edit either site", async ({
+  request,
+}) => {
+  const { path, owner, venueHeaders, status } = await session(request);
+  const before = await status();
+  const extra = "&demo=" + "f".repeat(64);
+  const save = await request.post(path("/manage/save") + extra, {
+    headers,
+    data: { operation: "approve", revision: owner.revision, room: "E-105" },
+  });
+  expect(save.status()).toBe(400);
+  const publish = await request.post(path(sites.venue + "/editor/release") + extra, {
+    headers: venueHeaders,
+    data: {
+      operation: "release",
+      channel: "page",
+      version: before.page.version,
+      room: "E-105",
+      available: true,
+    },
+  });
+  expect(publish.status()).toBe(400);
+  expect(await status()).toEqual(before);
+  expect((await (await request.get(path("/session.json"))).json()).revision).toBe(
+    owner.revision,
+  );
+});

@@ -102,6 +102,7 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   if (!(await limiter.limit({ key: ip })).success) throw new Problem(429);
   let body = await json(req);
   const start = path === "/manage/start";
+  if (start ? url.searchParams.size !== 0 : url.searchParams.size !== 1) throw new Problem(400);
   let issue = "";
   let key: string;
   if (site === "organizer") {
