@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { receipt, replay } from "../../verification/replay";
 import type { Evidence } from "./decision";
 import { journal } from "./journal";
+import { localText } from "./localFile";
 import { timestamp } from "./publishing";
 import styles from "./Workspace.module.css";
 
@@ -95,6 +96,7 @@ export function History({ demo }: { demo: string }) {
   function clear() {
     try {
       localStorage.removeItem(key(demo));
+      request.current++;
       setItems([]);
       select(null);
       confirm(false);
@@ -103,15 +105,17 @@ export function History({ demo }: { demo: string }) {
       report("This browser could not clear saved checks.");
     }
   }
+  const request = useRef(0);
   async function restore(file: File) {
+    const id = ++request.current;
     select(null);
+    report("");
     try {
-      if (file.size > 131072) throw Error();
-      const { item } = replay(JSON.parse(await file.text()));
-      report("");
-      select(item);
+      const { item } = replay(JSON.parse(await localText(file, 131072)));
+      if (id === request.current) select(item);
     } catch {
-      report("This file is invalid, too large or uses an unsupported format.");
+      if (id === request.current)
+        report("This file is invalid, too large or uses an unsupported format.");
     }
   }
   return (
@@ -182,6 +186,7 @@ export function History({ demo }: { demo: string }) {
                 type="button"
                 onClick={() => {
                   report("");
+                  request.current++;
                   select(item);
                   window.scrollTo(0, 0);
                 }}

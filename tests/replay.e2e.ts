@@ -84,3 +84,15 @@ test("repairs unreadable local history without affecting other browser data", as
   await expect(page.getByText("No checks saved yet.")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("echo.checks.other"))).toBe("[]");
 });
+
+test("rejects large and malformed receipt files offline", async ({ page, context }) => {
+  await page.goto("/#history");
+  const input = page.getByLabel("Replay a receipt");
+  await expect(input).toBeVisible();
+  await context.setOffline(true);
+  for (const buffer of [Buffer.alloc(131073), Buffer.of(255), Buffer.from("{}")]) {
+    await input.setInputFiles({ name: "data.json", mimeType: "application/json", buffer });
+    await expect(page.getByRole("alert")).toContainText("invalid");
+    await expect(page.getByRole("status")).toHaveCount(0);
+  }
+});
