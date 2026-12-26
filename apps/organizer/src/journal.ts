@@ -59,6 +59,8 @@ export function journal(demo: string, storage: Storage = localStorage) {
     const next: Entry = item ?? { review, reply: null, lookup: null };
     if (result && (!next[via] || next[via]?.status === "review")) next[via] = result;
     storage.setItem(prefix + review.id, JSON.stringify(entry.parse(next)));
+    const complete = read().filter((row) => !pending(row));
+    for (const old of complete.slice(12)) storage.removeItem(prefix + old.review.id);
   }
   return { read, save };
 }

@@ -123,7 +123,8 @@ export function History({ demo }: { demo: string }) {
       <h1>Check history</h1>
       <p>
         The last 12 checks for this demo in this browser. Replay uses the recorded time and
-        saved observations offline.
+        saved observations offline. The workspace keeps pending venue requests and the last 12
+        completed decisions separately.
       </p>
       <p className={styles.notice}>
         <label>
