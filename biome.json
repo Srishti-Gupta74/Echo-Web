@@ -12,6 +12,7 @@
     ]
   },
   "formatter": {
+    "includes": ["**", "!README.md"],
     "indentStyle": "space",
     "lineWidth": 96
   },
