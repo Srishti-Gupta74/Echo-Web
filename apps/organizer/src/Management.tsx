@@ -54,15 +54,15 @@ function Modal({
   );
 }
 
-export function RoomChange({ owner, onSave }: Owner) {
-  const [open, setOpen] = useState(false);
+export function RoomChange({ owner: current, onSave }: Owner) {
+  const [draft, setDraft] = useState<Approval | null>(null);
+  const owner = draft ?? current;
   const [room, setRoom] = useState(owner.room);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   function close() {
-    setOpen(false);
-    setRoom(owner.room);
+    setDraft(null);
     setReview(false);
     setError("");
   }
@@ -92,10 +92,17 @@ export function RoomChange({ owner, onSave }: Owner) {
   }
   return (
     <>
-      <button type="button" className={styles.settings} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={styles.settings}
+        onClick={() => {
+          setRoom(current.room);
+          setDraft(current);
+        }}
+      >
         Change room
       </button>
-      {open && (
+      {draft && (
         <Modal
           title={review ? "Review room change" : "Change approved room"}
           busy={busy}

@@ -153,3 +153,24 @@ test("the editor can schedule a page while the visitor sees its prior edition", 
     await visitor.close();
   }
 });
+
+test("the room editor uses the newly checked approval after another tab saves", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(button(page, "Change room")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  await edit(other, "C-301");
+  await expect(other.getByRole("status")).toContainText("Revision 13");
+  await button(page, "Check publications").click();
+  await button(page, "Allow once").click();
+  await expect(page.locator("h1")).toHaveText("Both publications differ.");
+  await button(page, "Change room").click();
+  await expect(page.getByLabel("New room")).toHaveValue("C-301");
+  await expect(page.getByRole("dialog")).toContainText("Revision 13");
+  await button(page, "Cancel").click();
+  await link(page, "Publishers").click();
+  await expect(page.getByText(/Organizer approval/)).toContainText("C-301");
+});

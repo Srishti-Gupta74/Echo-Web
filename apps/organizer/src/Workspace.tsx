@@ -11,7 +11,7 @@ import { History, remember } from "./History";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
 import type { Provider } from "./provider";
-import { timestamp } from "./publishing";
+import { openDemo, timestamp } from "./publishing";
 import { Results, Sources, summary } from "./Results";
 import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
@@ -194,10 +194,12 @@ function SessionView({
   partner,
   owner,
   onSave,
+  onRefresh,
 }: {
   owner: Approval;
   partner: Partner;
   onSave: (next: Approval, message: string) => void;
+  onRefresh: (next: Approval) => void;
 }) {
   const session: ApprovedSession = {
     ...owner.session,
@@ -265,6 +267,22 @@ function SessionView({
       withoutAgents,
       partner,
     );
+    const latest =
+      result.kind === "observed"
+        ? (result.evidence.latest ?? result.goal)
+        : "goal" in result
+          ? result.goal
+          : null;
+    if (!controller.signal.aborted && latest && latest.revision > owner.revision) {
+      const next = await openDemo().catch(() => null);
+      if (
+        !controller.signal.aborted &&
+        next?.id === owner.id &&
+        next.revision >= latest.revision
+      ) {
+        onRefresh(next);
+      }
+    }
     if (!controller.signal.aborted) {
       setUnsaved(
         result.kind === "observed" && !remember(owner.id, result.evidence, withoutAgents),
@@ -451,6 +469,7 @@ function currentPage() {
 }
 export function Workspace({ initial }: { initial: Approval }) {
   const [owner, setOwner] = useState(initial);
+  const [savedRevision, setSavedRevision] = useState(initial.revision);
   const [partner, selectPartner] = useState<Partner>(primary);
   const [page, setPage] = useState(currentPage);
   const main = useRef<HTMLElement>(null);
@@ -481,6 +500,7 @@ export function Workspace({ initial }: { initial: Approval }) {
       setEditor(false);
     }
     setOwner(next);
+    setSavedRevision(next.revision);
     setNotice(message);
   }
   return (
@@ -556,9 +576,13 @@ export function Workspace({ initial }: { initial: Approval }) {
         ) : (
           <SessionView
             partner={partner}
-            key={partner.origin + owner.revision}
+            key={partner.origin + savedRevision}
             owner={owner}
             onSave={onSave}
+            onRefresh={(next) => {
+              setOwner(next);
+              setNotice("");
+            }}
           />
         )}
       </main>
