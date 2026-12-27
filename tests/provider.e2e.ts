@@ -116,3 +116,34 @@ test("an unavailable model offers a direct read with fresh consent", async ({ pa
   await expect(page.locator("h1")).toContainText("A-101");
   expect(models).toBe(before);
 });
+
+test("reopening provider settings shows the active response format", async ({ page }) => {
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Model settings" });
+  await settings.click();
+  await page.getByLabel("Router base URL").fill("https://model.example/v1");
+  await page.getByLabel("API key").fill(crypto.randomUUID());
+  const format = page.getByLabel("Response format");
+  await format.selectOption("structured");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText(/Visitor model/)).toBeVisible();
+  await settings.click();
+  await expect(page.getByLabel("API key")).toHaveValue("");
+  await expect(format).toHaveValue("structured");
+  await format.selectOption("stream");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await settings.click();
+  await expect(format).toHaveValue("structured");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByRole("heading", { name: "Check history" })).toBeVisible();
+  await page.getByRole("link", { name: "Workspace" }).click();
+  await expect(page.getByText(/Visitor model · model.example/)).toBeVisible();
+  await settings.click();
+  await expect(format).toHaveValue("structured");
+  await page.getByRole("button", { name: "Use local" }).click();
+  await expect(page.getByText(/Local interpreter ·/)).toBeVisible();
+  await settings.click();
+  await expect(format).toHaveValue("native");
+  await expect(page.getByLabel("API key")).toHaveValue("");
+});

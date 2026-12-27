@@ -12,6 +12,7 @@ export function Settings({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
+  const format = current?.structured ? "structured" : current?.stream ? "stream" : "native";
   function apply(value: Provider | null) {
     select(value);
     dialog.current?.close();
@@ -102,13 +103,7 @@ export function Settings({
           </span>
           <label>
             Response format
-            <select
-              className={styles.format}
-              name="format"
-              defaultValue={
-                current?.structured ? "structured" : current?.stream ? "stream" : "native"
-              }
-            >
+            <select key={format} className={styles.format} name="format" defaultValue={format}>
               <option value="native">Native tool calls</option>
               <option value="stream">Stream model responses</option>
               <option value="structured">JSON schema</option>

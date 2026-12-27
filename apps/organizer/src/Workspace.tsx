@@ -193,11 +193,15 @@ function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
 function SessionView({
   partner,
   owner,
+  visitor,
+  setVisitor,
   onSave,
   onRefresh,
 }: {
   owner: Approval;
   partner: Partner;
+  visitor: Provider | null;
+  setVisitor: (value: Provider | null) => void;
   onSave: (next: Approval, message: string) => void;
   onRefresh: (next: Approval) => void;
 }) {
@@ -207,7 +211,6 @@ function SessionView({
     revision: owner.revision,
     room: owner.room,
   };
-  const [visitor, setVisitor] = useState<Provider | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -469,6 +472,7 @@ function currentPage() {
 }
 export function Workspace({ initial }: { initial: Approval }) {
   const [owner, setOwner] = useState(initial);
+  const [visitor, setVisitor] = useState<Provider | null>(null);
   const [savedRevision, setSavedRevision] = useState(initial.revision);
   const [partner, selectPartner] = useState<Partner>(primary);
   const [page, setPage] = useState(currentPage);
@@ -578,6 +582,8 @@ export function Workspace({ initial }: { initial: Approval }) {
             partner={partner}
             key={partner.origin + savedRevision}
             owner={owner}
+            visitor={visitor}
+            setVisitor={setVisitor}
             onSave={onSave}
             onRefresh={(next) => {
               setOwner(next);
