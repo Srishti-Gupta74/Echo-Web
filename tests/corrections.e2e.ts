@@ -202,3 +202,22 @@ test("a corrected download is visible in a separate clean browser", async ({
     await visitor.close();
   }
 });
+
+test("an older editor reply respects a newer refusal to contact the venue", async ({
+  page,
+}) => {
+  const editor = await review(page);
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("button", { name: "Decline" }).click();
+  const heading = page.locator("h1");
+  await expect(heading).toHaveText("The venue was not contacted.");
+  const requests: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().startsWith(sites.venue) || req.url().includes("/session.json"))
+      requests.push(new URL(req.url()).pathname);
+  });
+  await editor.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText(/Editor declined/)).toBeVisible();
+  await expect(heading).toHaveText("The venue was not contacted.");
+  expect(requests).toEqual([]);
+});

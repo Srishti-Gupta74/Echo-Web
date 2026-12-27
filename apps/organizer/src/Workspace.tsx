@@ -344,7 +344,13 @@ function SessionView({
         change={evidence ? propose(evidence, owner.id, now) : null}
         now={now}
         checking={state.kind === "loading"}
-        verify={() => start("Check both publications.", true, true)}
+        prepareVerification={() => {
+          active.current ??= new AbortController();
+          const previous = active.current;
+          return () => {
+            if (active.current === previous) start("Check both publications.", true, true);
+          };
+        }}
       >
         {(button) => (
           <Results
@@ -391,6 +397,7 @@ function SessionView({
           current={visitor}
           select={(value) => {
             active.current?.abort();
+            active.current = null;
             setVisitor(value);
             setScope("both");
             setDirect(false);

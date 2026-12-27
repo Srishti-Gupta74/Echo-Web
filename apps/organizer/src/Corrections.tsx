@@ -19,7 +19,7 @@ export function Corrections({
   change,
   evidence,
   now,
-  verify,
+  prepareVerification,
   checking,
   children,
 }: {
@@ -29,7 +29,7 @@ export function Corrections({
   change: Effect | null;
   evidence: Evidence | undefined;
   now: number;
-  verify: () => void;
+  prepareVerification: () => () => void;
   checking: boolean;
 }) {
   const [entries, setEntries] = useState(() => load(demo));
@@ -47,6 +47,7 @@ export function Corrections({
     };
   }, [demo]);
   async function begin(change: Effect) {
+    const verify = prepareVerification();
     dialog.current?.close();
     setBusy(true);
     setNotice("Review the change in the venue window.");
@@ -67,6 +68,7 @@ export function Corrections({
     }
   }
   async function recover(review: Proposal) {
+    const verify = prepareVerification();
     setBusy(true);
     setNotice("");
     const active = new AbortController();
