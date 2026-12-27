@@ -125,3 +125,20 @@ test("a slow imported file cannot overwrite a more recent selection", async ({ p
   await expect(page.getByRole("status")).toContainText("Replay agrees");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("history updates after another tab saves or clears a check", async ({ page, context }) => {
+  await page.goto("/#history");
+  await expect(page.getByText("No checks saved yet.")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByText("Check calendar").click();
+  await other.getByText("Allow once").click();
+  await expect(other.locator("h1")).toContainText("A-101");
+  await page.getByText("Replay check").click({ timeout: 5000 });
+  await expect(page.getByRole("status")).toContainText("Replay agrees");
+  await other.getByRole("link", { name: "History" }).click();
+  await other.getByText("Clear local history").click();
+  await other.getByRole("button", { name: "Remove saved checks" }).click();
+  await expect(page.getByText("No checks saved yet.")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveCount(0);
+});

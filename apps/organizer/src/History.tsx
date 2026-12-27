@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { receipt, replay } from "../../verification/replay";
 import type { Evidence } from "./decision";
 import { journal } from "./journal";
@@ -82,17 +82,29 @@ function Replay({ snapshot }: { snapshot: Snapshot }) {
     </section>
   );
 }
+function saved(demo: string) {
+  try {
+    return list(demo);
+  } catch {
+    return null;
+  }
+}
 export function History({ demo }: { demo: string }) {
-  const [items, setItems] = useState(() => {
-    try {
-      return list(demo);
-    } catch {
-      return null;
-    }
-  });
-  const [selected, select] = useState<Snapshot | null>(null);
+  const [items, setItems] = useState(() => saved(demo));
+  const [selection, select] = useState<Snapshot | string | null>(null);
+  const selected =
+    typeof selection === "string" ? items?.find((item) => item.check === selection) : selection;
   const [error, report] = useState("");
   const [confirming, confirm] = useState(false);
+  useEffect(() => {
+    function refresh(event: StorageEvent) {
+      if (event.key !== null && event.key !== key(demo)) return;
+      setItems(saved(demo));
+      confirm(false);
+    }
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [demo]);
   function clear() {
     try {
       localStorage.removeItem(key(demo));
@@ -188,7 +200,7 @@ export function History({ demo }: { demo: string }) {
                 onClick={() => {
                   report("");
                   request.current++;
-                  select(item);
+                  select(item.check);
                   window.scrollTo(0, 0);
                 }}
               >
