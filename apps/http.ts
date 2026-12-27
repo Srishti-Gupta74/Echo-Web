@@ -262,7 +262,12 @@ export function service(
       if (headers.get("Content-Type")?.startsWith("text/html")) {
         const connect =
           site === "organizer"
-            ? ["'self'", ...partners.map((p) => p.origin), "https:"]
+            ? [
+                "'self'",
+                ...partners.map((p) => p.origin),
+                "https:",
+                ...(origin === "http://127.0.0.1:5173" ? ["http://127.0.0.1:8191"] : []),
+              ]
             : ["'self'"];
         headers.set(
           "Content-Security-Policy",

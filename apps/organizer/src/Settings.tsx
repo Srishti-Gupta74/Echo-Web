@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { type Provider, provider } from "./provider";
+import { deviceModel, type Provider, provider } from "./provider";
 import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
@@ -20,9 +20,11 @@ export function Settings({
   return (
     <div className={styles.mode}>
       <span>
-        {current
-          ? `Visitor model · ${new URL(current.base).host}`
-          : "Local interpreter · Scripted, no key"}
+        {current === deviceModel
+          ? "On-device AI · Qwen"
+          : current
+            ? `Visitor model · ${new URL(current.base).host}`
+            : "Local interpreter · Scripted, no key"}
       </span>
       <button
         className={styles.settings}
@@ -42,6 +44,18 @@ export function Settings({
         }}
       >
         <h2 id="settings-title">Model settings</h2>
+        {location.origin === "http://127.0.0.1:5173" && (
+          <p>
+            <button
+              type="button"
+              className={styles.settings}
+              onClick={() => apply(deviceModel)}
+            >
+              Use on-device AI
+            </button>{" "}
+            Use a trusted local model server on port 8191. No key.
+          </p>
+        )}
         <p>
           The local interpreter runs scripted reads without a key. A compatible provider
           receives your question, agent instructions and read results directly from this tab.
@@ -54,15 +68,16 @@ export function Settings({
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             try {
-              apply(
-                provider(
+              apply({
+                ...provider(
                   String(data.get("base")),
                   String(data.get("model")),
                   String(data.get("credential")),
                   data.get("format") === "stream",
                   data.get("format") === "structured",
                 ),
-              );
+                planning: data.has("planning"),
+              });
             } catch (error) {
               setError(
                 error instanceof CheckError ? error.message : "Check your provider settings.",
@@ -76,7 +91,7 @@ export function Settings({
               type="url"
               name="base"
               required
-              defaultValue={current?.base ?? "https://api.otari.ai/api/v1"}
+              defaultValue={current?.key ? current.base : "https://api.otari.ai/api/v1"}
             />
           </label>
           <label>
@@ -84,7 +99,7 @@ export function Settings({
             <input
               name="model"
               required
-              defaultValue={current?.model ?? "alibaba/qwen3.8-flash"}
+              defaultValue={current?.key ? current.model : "alibaba/qwen3.8-flash"}
             />
           </label>
           <label>
@@ -108,6 +123,14 @@ export function Settings({
               <option value="stream">Stream model responses</option>
               <option value="structured">JSON schema</option>
             </select>
+          </label>
+          <label>
+            <span>
+              <input name="planning" type="checkbox" defaultChecked={current?.planning} /> Plan
+              questions with AI
+            </span>
+            Leave off for guided network calls. Planning sends the goal and compact results,
+            including requested history summaries.
           </label>
           {error && <p role="alert">{error}</p>}
           <div className={styles.actions}>

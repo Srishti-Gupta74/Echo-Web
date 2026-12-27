@@ -40,7 +40,7 @@ const evidence = z
     latest: release.nullable(),
     started: time,
     completed: time,
-    scope: z.enum(["both", "calendar"]),
+    scope: z.enum(["both", "calendar", "page"]),
     readings: z.array(observation).max(2),
     policy: policySchema.nullable(),
   })

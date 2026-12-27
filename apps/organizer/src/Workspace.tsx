@@ -8,9 +8,11 @@ import { checkRoom, type Outcome } from "./check";
 import { Developers } from "./Developers";
 import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
 import { History, remember } from "./History";
+import { InvestigationView } from "./InvestigationView";
+import { type Investigation, investigate } from "./investigate";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
-import type { Provider } from "./provider";
+import { deviceModel, type Provider } from "./provider";
 import { openDemo, timestamp } from "./publishing";
 import { Results, Sources, summary } from "./Results";
 import { Settings } from "./Settings";
@@ -148,6 +150,7 @@ function Evidence({
 }
 
 type Prompt = {
+  partner: Partner;
   direct: boolean;
   scope: Scope;
   goal: ApprovedSession;
@@ -166,7 +169,11 @@ function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
       <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
       <p>
         {prompt.direct ? "Direct check of" : "Check"}{" "}
-        {prompt.scope === "both" ? "the public venue page and calendar" : "the public calendar"}{" "}
+        {prompt.scope === "both"
+          ? "the public venue page and calendar"
+          : prompt.scope === "page"
+            ? "the public page"
+            : "the public calendar"}{" "}
         for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
       </p>
       <p>
@@ -175,8 +182,9 @@ function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
       <p>
         Echo will request the agent manifest, the {sites.network} network, room catalog, release
         deadlines{prompt.scope === "both" ? ", attendee page" : ""} and{" "}
-        {sites.calendar.slice(1)} for this demo. Requests include the public demo ID, without
-        your question, organizer record or credentials.
+        {prompt.scope === "page" ? "attendee page" : sites.calendar.slice(1)} for this demo.
+        Requests include the public demo ID, without your question, organizer record or
+        credentials.
       </p>
       <div className={styles.actions}>
         <button type="button" onClick={() => prompt.answer(false)}>
@@ -217,8 +225,11 @@ function SessionView({
   useEffect(() => () => active.current?.abort(), []);
   const [unsaved, setUnsaved] = useState(false);
   const [question, setQuestion] = useState("");
+  const [run, setRun] = useState<Investigation | null>(null);
+  const [allowReview, setReview] = useState(false);
+  const [subject, setSubject] = useState(partner);
   const observation = state.kind === "observed" ? state : undefined;
-  const goal = "goal" in state ? state.goal : (prompt?.goal ?? session);
+  const goal = "goal" in state ? state.goal : (prompt?.goal ?? run?.approval ?? session);
   const checkButton = useRef<HTMLButtonElement>(null);
   const [scope, setScope] = useState<Scope>("both");
   const [canRetryDirect, retryDirect] = useState(false);
@@ -238,10 +249,18 @@ function SessionView({
     const timer = setTimeout(() => setClock(Date.now()), Math.max(0, next - Date.now()) + 10);
     return () => clearTimeout(timer);
   }, [evidence, now]);
-  async function start(text: string, withoutAgents = false, authorized = false) {
-    const target = requestedScope(text);
+  async function start(
+    text: string,
+    withoutAgents = false,
+    authorized = false,
+    selected = partner,
+    plan = false,
+  ) {
+    setRun(null);
+    setSubject(selected);
+    const target = plan && visitor?.planning ? "both" : requestedScope(text);
     setScope(target);
-    retryDirect(!withoutAgents && intent(text) === "calendar");
+    retryDirect(!(plan && visitor?.planning) && !withoutAgents && intent(text) === "calendar");
     setDirect(withoutAgents);
     active.current?.abort();
     const controller = new AbortController();
@@ -249,26 +268,53 @@ function SessionView({
     setUnsaved(false);
     setState({ kind: "loading" });
     setPrompt(null);
+    function ask(
+      p: Partner,
+      scope: Scope,
+      goal: ApprovedSession,
+      signal: AbortSignal,
+      direct: boolean,
+    ) {
+      return new Promise<boolean>((resolve) => {
+        const answer = (allow: boolean) => {
+          signal.removeEventListener("abort", cancel);
+          if (active.current === controller) setPrompt(null);
+          resolve(allow);
+        };
+        const cancel = () => answer(false);
+        if (signal.aborted) return cancel();
+        signal.addEventListener("abort", cancel, { once: true });
+        setPrompt({ goal, answer, scope, direct, partner: p });
+      });
+    }
+    if (plan && visitor?.planning) {
+      let checked: ApprovedSession | undefined;
+      await investigate({
+        goal: text,
+        provider: visitor,
+        demo: owner.id,
+        partner,
+        signal: controller.signal,
+        allowReview,
+        ask: (p, scope, goal, signal) => ask(p, scope, goal, signal, scope === "page"),
+        update: (progress) => {
+          checked = progress.approval;
+          setRun(progress);
+        },
+      });
+      await refresh(checked);
+      if (!controller.signal.aborted) setState({ kind: "idle" });
+      return;
+    }
     const result = await checkRoom(
       text,
       (goal, signal) =>
-        authorized
-          ? Promise.resolve(true)
-          : new Promise((resolve) => {
-              const answer = (allow: boolean) => {
-                signal.removeEventListener("abort", cancel);
-                if (active.current === controller) setPrompt(null);
-                resolve(allow);
-              };
-              const cancel = () => answer(false);
-              signal.addEventListener("abort", cancel, { once: true });
-              setPrompt({ goal, answer, scope: target, direct: withoutAgents });
-            }),
+        authorized ? Promise.resolve(true) : ask(selected, target, goal, signal, withoutAgents),
       controller.signal,
-      visitor,
+      visitor === deviceModel ? null : visitor,
       owner.id,
       withoutAgents,
-      partner,
+      selected,
     );
     const latest =
       result.kind === "observed"
@@ -276,21 +322,24 @@ function SessionView({
         : "goal" in result
           ? result.goal
           : null;
-    if (!controller.signal.aborted && latest && latest.revision > owner.revision) {
-      const next = await openDemo().catch(() => null);
-      if (
-        !controller.signal.aborted &&
-        next?.id === owner.id &&
-        next.revision >= latest.revision
-      ) {
-        onRefresh(next);
-      }
-    }
+    await refresh(latest);
     if (!controller.signal.aborted) {
       setUnsaved(
         result.kind === "observed" && !remember(owner.id, result.evidence, withoutAgents),
       );
       setState(result);
+    }
+    async function refresh(latest: ApprovedSession | null | undefined) {
+      if (!controller.signal.aborted && latest && latest.revision > owner.revision) {
+        const next = await openDemo().catch(() => null);
+        if (
+          !controller.signal.aborted &&
+          next?.id === owner.id &&
+          next.revision >= latest.revision
+        ) {
+          onRefresh(next);
+        }
+      }
     }
   }
   return (
@@ -300,10 +349,16 @@ function SessionView({
         <span>
           Revision <code>{goal.revision}</code>
         </span>
-        {partner !== primary && <span>{partner.label} · Read only</span>}
+        {!run && subject !== primary && <span>{subject.label} · Read only</span>}
         <RoomChange owner={owner} onSave={onSave} />
       </p>
-      <h1 aria-live="polite">{headline(state, rows)}</h1>
+      <h1 aria-live="polite">
+        {run
+          ? state.kind === "loading"
+            ? "Investigating your request…"
+            : "Investigation results"
+          : headline(state, rows)}
+      </h1>
       <div className={styles.controls}>
         <p className={styles.room}>
           Approved room <code>{goal.room}</code>
@@ -311,6 +366,9 @@ function SessionView({
             <span>
               {direct ? "Direct check at" : "Checked at"}{" "}
               {new Date(observation.evidence.completed).toISOString().slice(11, 19)} UTC
+              {!direct &&
+                visitor?.planning &&
+                (visitor === deviceModel ? " · Scripted" : " · Guided")}
             </span>
           )}
         </p>
@@ -322,6 +380,8 @@ function SessionView({
               start(
                 scope === "both" ? "Check both publications." : "Check the workshop calendar.",
                 direct,
+                false,
+                subject,
               )
             }
           >
@@ -348,6 +408,7 @@ function SessionView({
               className={styles.settings}
               onClick={() => {
                 active.current?.abort();
+                setRun(null);
                 setState({ kind: "cancelled" });
                 checkButton.current?.focus();
               }}
@@ -357,79 +418,118 @@ function SessionView({
           )}
         </div>
       </div>
-      <Corrections
-        key={partner.origin}
-        enabled={partner === primary}
-        demo={owner.id}
-        evidence={evidence}
-        change={evidence ? propose(evidence, owner.id, now) : null}
-        now={now}
-        checking={state.kind === "loading"}
-        prepareVerification={() => {
-          active.current ??= new AbortController();
-          const previous = active.current;
-          return () => {
-            if (active.current === previous) start("Check both publications.", true, true);
-          };
-        }}
-      >
-        {(button) => (
-          <Results
-            review={button}
-            partner={partner}
-            room={goal.room}
-            rows={rows}
-            scope={scope}
-            status={
-              state.kind === "loading"
-                ? "checking"
-                : state.kind === "unknown"
-                  ? "unknown"
-                  : "unchecked"
-            }
-          />
-        )}
-      </Corrections>
-      {state.kind === "unknown" && (
-        <p className={styles.notice} role="alert">
-          {state.reason}
-          {canRetryDirect && (
-            <button
-              type="button"
-              className={styles.settings}
-              onClick={() => start("Check both publications.", true)}
-            >
-              Try both without agents
-            </button>
+      {run ? (
+        <InvestigationView
+          run={run}
+          demo={owner.id}
+          allowReview={allowReview}
+          running={state.kind === "loading"}
+          prepareVerification={() => {
+            const previous = active.current;
+            return () => {
+              if (previous === active.current)
+                start("Check both publications.", true, true, primary);
+            };
+          }}
+        />
+      ) : (
+        <>
+          <Corrections
+            key={subject.origin}
+            enabled={subject === primary}
+            demo={owner.id}
+            evidence={evidence}
+            change={evidence ? propose(evidence, owner.id, now) : null}
+            now={now}
+            checking={state.kind === "loading"}
+            prepareVerification={() => {
+              active.current ??= new AbortController();
+              const previous = active.current;
+              return () => {
+                if (active.current === previous)
+                  start("Check both publications.", true, true, subject);
+              };
+            }}
+          >
+            {(button) => (
+              <Results
+                review={button}
+                partner={subject}
+                room={goal.room}
+                rows={rows}
+                scope={scope}
+                status={
+                  state.kind === "loading"
+                    ? "checking"
+                    : state.kind === "unknown"
+                      ? "unknown"
+                      : "unchecked"
+                }
+              />
+            )}
+          </Corrections>
+          {state.kind === "unknown" && (
+            <p className={styles.notice} role="alert">
+              {state.reason}
+              {canRetryDirect && (
+                <button
+                  type="button"
+                  className={styles.settings}
+                  onClick={() => start("Check both publications.", true)}
+                >
+                  Try both without agents
+                </button>
+              )}
+            </p>
           )}
-        </p>
+          {unsaved && <p role="alert">This check could not be saved in history.</p>}
+          <Evidence
+            partner={subject}
+            runDirect={() => start("Check both publications.", true, false, subject)}
+            owner={owner}
+            session={goal}
+            observation={observation}
+            rows={rows}
+          />
+        </>
       )}
-      {unsaved && <p role="alert">This check could not be saved in history.</p>}
-      <Evidence
-        partner={partner}
-        runDirect={() => start("Check both publications.", true)}
-        owner={owner}
-        session={goal}
-        observation={observation}
-        rows={rows}
-      />
       <div className={styles.command}>
         <Settings
           current={visitor}
           select={(value) => {
             active.current?.abort();
             active.current = null;
+            setRun(null);
+            setReview(false);
+            setSubject(partner);
             setVisitor(value);
             setScope("both");
             setDirect(false);
             setState({ kind: "idle" });
           }}
         />
+        {visitor?.planning && (
+          <div className={styles.plan}>
+            <span>
+              AI planner · type a goal below. Buttons above run{" "}
+              {visitor === deviceModel ? "scripted" : "guided"} checks for {partner.label}.
+            </span>
+            <label>
+              <input
+                type="checkbox"
+                checked={allowReview}
+                onChange={(e) => setReview(e.target.checked)}
+                disabled={state.kind === "loading"}
+              />{" "}
+              Allow correction suggestions
+            </label>
+          </div>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
             if (question.trim()) {
-              start(question.trim());
+              start(question.trim(), false, false, partner, true);
               setQuestion("");
             }
           }}
@@ -454,7 +554,7 @@ function SessionView({
           </button>
         </form>
       </div>
-      {prompt && <Consent prompt={prompt} partner={partner} />}
+      {prompt && <Consent prompt={prompt} partner={prompt.partner} />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { sites } from "./publication";
+import { sites } from "./publication.ts";
 export const partners = [
   { origin: sites.venue, label: "Northbridge", access: "editor" },
   { origin: "http://127.0.0.1:5175", label: "Riverside", access: "read-only" },

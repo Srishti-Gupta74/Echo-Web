@@ -31,14 +31,15 @@ export async function checkRoom(
   demo?: string,
   direct = false,
   partner: Partner = primary,
+  task?: "local" | "calendar" | "both",
 ): Promise<Outcome> {
-  const scope = intent(question);
+  const scope = task ? (task === "local" ? "local" : "calendar") : intent(question);
   if (scope === "unsupported")
     return {
       kind: "unknown",
       reason: "Ask about the approved workshop room or the published calendar.",
     };
-  const target = requestedScope(question);
+  const target = task && task !== "local" ? task : requestedScope(question);
   if (direct && scope === "calendar") {
     try {
       return await directCheck(target, ask, cancel, demo, partner);

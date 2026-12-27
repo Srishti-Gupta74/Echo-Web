@@ -61,11 +61,17 @@ export async function collect(
         return policy;
       })
       .catch(() => null),
-    scope === "both" ? read("page") : null,
-    delegate ? delegate(() => read("calendar")) : read("calendar"),
+    scope === "calendar" ? null : read("page"),
+    scope === "page" ? null : delegate ? delegate(() => read("calendar")) : read("calendar"),
   ]);
   signal.throwIfAborted();
-  return { scope, goal, started, policy, readings: document ? [document, file] : [file] };
+  return {
+    scope,
+    goal,
+    started,
+    policy,
+    readings: [document, file].filter((item) => item !== null),
+  };
 }
 
 export async function confirm(

@@ -14,6 +14,10 @@ export async function readText(
     redirect: "error",
     referrerPolicy: "no-referrer",
   });
+  if (response.status === 429 && init.method === "POST") {
+    await response.body?.cancel();
+    throw new CheckError("Model rate limit reached. Wait before trying again.");
+  }
   return boundedText(response, type);
 }
 export async function boundedText(response: Response, type: string) {

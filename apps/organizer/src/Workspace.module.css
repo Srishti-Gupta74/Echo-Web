@@ -409,6 +409,36 @@ button:hover {
   margin-top: auto;
   padding-top: 1.25rem;
 }
+.plan {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.7rem;
+  font-size: 0.94rem;
+  color: var(--muted);
+}
+.investigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.investigation ol {
+  padding-left: 1.3rem;
+  line-height: 1.6;
+}
+.investigation :where(li code) {
+  color: var(--accent);
+}
+.investigation :where(h2) {
+  font-size: 1.24rem;
+  margin: 1rem 0 0.25rem;
+}
+.investigation :where(section > p) {
+  color: var(--muted);
+  margin-bottom: 0.75rem;
+}
 .mode {
   font-size: 0.9rem;
   color: var(--muted);

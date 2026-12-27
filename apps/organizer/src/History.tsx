@@ -82,7 +82,7 @@ function Replay({ snapshot }: { snapshot: Snapshot }) {
     </section>
   );
 }
-function saved(demo: string) {
+export function saved(demo: string) {
   try {
     return list(demo);
   } catch {
@@ -192,7 +192,11 @@ export function History({ demo }: { demo: string }) {
               {item.data.policy?.catalog.origin ?? "Unknown publisher"} ·{" "}
               {timestamp(new Date(item.clock).toISOString())} · Revision{" "}
               {item.data.goal.revision} · {item.reader} ·{" "}
-              {item.data.scope === "both" ? "Page and calendar" : "Calendar only"}
+              {item.data.scope === "both"
+                ? "Page and calendar"
+                : item.data.scope === "page"
+                  ? "Page only"
+                  : "Calendar only"}
             </p>
             <div className={styles.options}>
               <button

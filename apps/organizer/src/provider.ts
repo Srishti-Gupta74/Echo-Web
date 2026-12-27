@@ -6,7 +6,18 @@ export type Provider = Readonly<{
   key: string;
   stream: boolean;
   structured: boolean;
+  planning?: boolean;
 }>;
+
+export const loopback = "http://127.0.0.1:8191";
+export const deviceModel: Provider = Object.freeze({
+  base: loopback + "/v1",
+  model: "echo-qwen",
+  key: "",
+  stream: false,
+  structured: true,
+  planning: true,
+});
 
 export function provider(
   base: string,

@@ -9,7 +9,7 @@ const call = z.object({
   type: z.literal("function"),
   function: z.object({ name: z.string(), arguments: z.string().max(2048) }),
 });
-const completion = z.object({
+export const completion = z.object({
   choices: z.tuple([
     z.object({
       finish_reason: z.enum(["stop", "tool_calls"]).nullish(),

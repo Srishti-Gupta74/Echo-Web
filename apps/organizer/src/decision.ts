@@ -13,8 +13,9 @@ export const policySchema = z.strictObject({
   calendar: deadline,
 });
 export type Policy = z.infer<typeof policySchema>;
-export type Scope = "calendar" | "both";
+export type Scope = Channel | "both";
 export const targets: Record<Scope, Channel[]> = {
+  page: ["page"],
   calendar: ["calendar"],
   both: ["page", "calendar"],
 };
