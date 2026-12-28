@@ -22,6 +22,7 @@
     "test:browser": "npm run build && playwright test",
     "test:storage": "npm run build && node tests/restart.ts",
     "compare": "node scripts/compare.ts",
+    "benchmark": "node scripts/benchmark.ts",
     "evaluate": "node scripts/evaluate.ts",
     "load": "node scripts/load.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:storage && playwright test",
