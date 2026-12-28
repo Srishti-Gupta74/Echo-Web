@@ -7,12 +7,13 @@ import { Corrections } from "./Corrections";
 import { checkRoom, type Outcome } from "./check";
 import { Developers } from "./Developers";
 import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
+import { Events } from "./Events";
 import { History, remember } from "./History";
 import { InvestigationView } from "./InvestigationView";
 import { type Investigation, investigate } from "./investigate";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
-import { deviceModel, type Provider } from "./provider";
+import { onDevice, type Provider } from "./provider";
 import { openDemo, timestamp } from "./publishing";
 import { Results, Sources, summary } from "./Results";
 import { Settings } from "./Settings";
@@ -152,12 +153,20 @@ function Evidence({
 type Prompt = {
   partner: Partner;
   direct: boolean;
-  scope: Scope;
+  scope: Scope | "capabilities";
   goal: ApprovedSession;
   answer: (allow: boolean) => void;
 };
 
-function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
+function Consent({
+  prompt,
+  partner,
+  plan,
+}: {
+  prompt: Prompt;
+  partner: Partner;
+  plan: string[] | undefined;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -167,13 +176,18 @@ function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
   return (
     <dialog ref={dialog} aria-labelledby="consent-title" onCancel={() => prompt.answer(false)}>
       <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
+      {plan && (
+        <p>Model plan · {plan.join(", ")}. Only this next read needs your permission.</p>
+      )}
       <p>
         {prompt.direct ? "Direct check of" : "Check"}{" "}
-        {prompt.scope === "both"
-          ? "the public venue page and calendar"
-          : prompt.scope === "page"
-            ? "the public page"
-            : "the public calendar"}{" "}
+        {prompt.scope === "capabilities"
+          ? "publisher capabilities"
+          : prompt.scope === "both"
+            ? "the public venue page and calendar"
+            : prompt.scope === "page"
+              ? "the public page"
+              : "the public calendar"}{" "}
         for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
       </p>
       <p>
@@ -181,10 +195,16 @@ function Consent({ prompt, partner }: { prompt: Prompt; partner: Partner }) {
       </p>
       <p>
         Echo will request the agent manifest, the {sites.network} network, room catalog, release
-        deadlines{prompt.scope === "both" ? ", attendee page" : ""} and{" "}
-        {prompt.scope === "page" ? "attendee page" : sites.calendar.slice(1)} for this demo.
-        Requests include the public demo ID, without your question, organizer record or
-        credentials.
+        deadlines
+        {prompt.scope === "both"
+          ? ", attendee page and " + sites.calendar.slice(1)
+          : prompt.scope === "page"
+            ? " and attendee page"
+            : prompt.scope === "calendar"
+              ? " and " + sites.calendar.slice(1)
+              : ""}{" "}
+        for this demo. Requests include the public demo ID, without your question, organizer
+        record or credentials.
       </p>
       <div className={styles.actions}>
         <button type="button" onClick={() => prompt.answer(false)}>
@@ -270,7 +290,7 @@ function SessionView({
     setPrompt(null);
     function ask(
       p: Partner,
-      scope: Scope,
+      scope: Scope | "capabilities",
       goal: ApprovedSession,
       signal: AbortSignal,
       direct: boolean,
@@ -291,6 +311,8 @@ function SessionView({
       let checked: ApprovedSession | undefined;
       await investigate({
         goal: text,
+        previous: run?.findings ?? [],
+        session,
         provider: visitor,
         demo: owner.id,
         partner,
@@ -311,7 +333,7 @@ function SessionView({
       (goal, signal) =>
         authorized ? Promise.resolve(true) : ask(selected, target, goal, signal, withoutAgents),
       controller.signal,
-      visitor === deviceModel ? null : visitor,
+      onDevice(visitor) ? null : visitor,
       owner.id,
       withoutAgents,
       selected,
@@ -368,7 +390,7 @@ function SessionView({
               {new Date(observation.evidence.completed).toISOString().slice(11, 19)} UTC
               {!direct &&
                 visitor?.planning &&
-                (visitor === deviceModel ? " · Scripted" : " · Guided")}
+                (onDevice(visitor) ? " · Scripted" : " · Guided")}
             </span>
           )}
         </p>
@@ -512,7 +534,7 @@ function SessionView({
           <div className={styles.plan}>
             <span>
               AI planner · type a goal below. Buttons above run{" "}
-              {visitor === deviceModel ? "scripted" : "guided"} checks for {partner.label}.
+              {onDevice(visitor) ? "scripted" : "guided"} checks for {partner.label}.
             </span>
             <label>
               <input
@@ -554,7 +576,7 @@ function SessionView({
           </button>
         </form>
       </div>
-      {prompt && <Consent prompt={prompt} partner={prompt.partner} />}
+      {prompt && <Consent plan={run?.plan} prompt={prompt} partner={prompt.partner} />}
     </>
   );
 }
@@ -645,6 +667,7 @@ export function Workspace({ initial }: { initial: Approval }) {
         ) : publishing ? (
           <>
             {" "}
+            {!editor && <Events owner={owner} />}
             {partners.length > 1 && !editor && (
               <section className={styles.saved}>
                 <h2>Verification publisher</h2>

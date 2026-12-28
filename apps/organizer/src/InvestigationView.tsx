@@ -36,6 +36,7 @@ export function InvestigationView({
   return (
     <section className={styles.investigation} aria-label="AI investigation">
       <p role="status">{running ? run.events.at(-1)?.text : run.status}</p>
+      {run.plan && <p>Planned sources · {run.plan.join(", ")}</p>}
       {run.explanation && <p>{run.explanation}</p>}
       {run.failure && (
         <p role="alert" className={styles.notice}>
@@ -72,7 +73,7 @@ export function InvestigationView({
             ? propose(evidence, demo, now)
             : null;
         return (
-          <section key={partner.origin}>
+          <section key={partner.origin + evidence.scope}>
             <h2>
               {partner.label} · {partner === primary ? "Editor review" : "Read only"}
             </h2>

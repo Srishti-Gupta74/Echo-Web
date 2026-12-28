@@ -54,8 +54,31 @@ export class Archive {
   }
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
+    const sql = this.state.storage.sql;
+    if (path === "/initialize" && request.method === "POST") {
+      const session = (await request.json()) as typeof event;
+      this.state.storage.transactionSync(() => {
+        const existing = sql.exec("SELECT 1 FROM archive WHERE channel='session'").toArray();
+        if (existing.length) return;
+        sql.exec("INSERT INTO archive VALUES ('session',?)", JSON.stringify(session));
+        sql.exec(
+          "UPDATE archive SET edition=? WHERE channel IN ('page','calendar')",
+          JSON.stringify({
+            version: 1,
+            published: new Date().toISOString(),
+            available: true,
+            room: session.room,
+          }),
+        );
+      });
+      return new Response(null, { status: 204 });
+    }
     if (request.method !== "GET") return new Response(null, { status: 405 });
     if (path === "/rooms.json") return Response.json(policy);
+    const stored = sql
+      .exec<{ edition: string }>("SELECT edition FROM archive WHERE channel='session'")
+      .toArray()[0];
+    const workshop: typeof event = stored ? JSON.parse(stored.edition) : event;
     const calendar = path === sites.calendar;
     const row = this.state.storage.sql
       .exec<{ edition: string }>(
@@ -65,13 +88,13 @@ export class Archive {
       .one();
     const item = edition.parse(JSON.parse(row.edition));
     if (calendar)
-      return new Response(serialize(item, event, "-//Riverside//Programme//EN"), {
+      return new Response(serialize(item, workshop, "-//Riverside//Programme//EN"), {
         headers: {
           "Content-Type": "text/calendar; charset=utf-8",
           "Content-Disposition": 'attachment; filename="workshop.ics"',
         },
       });
-    const { uid, title, name, startUtc, endUtc, description } = event;
+    const { uid, title, name, startUtc, endUtc, description } = workshop;
     return Response.json({
       uid,
       title,

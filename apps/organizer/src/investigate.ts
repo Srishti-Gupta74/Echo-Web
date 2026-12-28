@@ -1,19 +1,21 @@
-import { type Partner, partners, primary } from "../../partners";
-import { rooms, event as workshop } from "../../publication";
+import { networkFor, type Partner, partners, primary } from "../../partners";
+import { type Channel, rooms } from "../../publication";
 import { executionBudget } from "./budget";
 import { checkRoom } from "./check";
 import { type Evidence, evaluate, propose, type Scope } from "./decision";
 import { directCheck } from "./direct";
 import { remember, saved } from "./History";
 import { journal, latestDecision } from "./journal";
+import { loadNetwork } from "./networks";
 import { choose, type Step, type Tools } from "./planner";
 import type { Provider } from "./provider";
 import type { ApprovedSession } from "./session";
+import { readPolicy, release } from "./sources";
 import { CheckError } from "./transport";
 
 type Access = (
   partner: Partner,
-  scope: Scope,
+  scope: Scope | "capabilities",
   goal: ApprovedSession,
   signal: AbortSignal,
 ) => Promise<boolean>;
@@ -22,6 +24,7 @@ export type Investigation = {
   model: string;
   events: { ms: number; text: string }[];
   findings: Finding[];
+  plan?: string[];
   proposal?: Evidence;
   approval?: ApprovedSession;
   status: string;
@@ -65,6 +68,8 @@ function facts(evidence: Evidence) {
 
 export async function investigate(input: {
   goal: string;
+  session: ApprovedSession;
+  previous: Finding[];
   provider: Provider;
   partner: Partner;
   demo: string;
@@ -85,17 +90,26 @@ export async function investigate(input: {
     calls: 0,
   };
   const steps: Step[] = [];
-  const attempts = new Map<Partner, number>();
-  let boundary: Scope | undefined;
+  let plan: Set<string> | undefined;
+  const attempts = new Map<string, number>();
   const refused = new Set<Partner>();
+  const blocked = new Set<Partner>();
+  const prior = input.previous.filter(
+    ({ evidence: e }) =>
+      e.goal.uid === input.session.uid && e.goal.revision === input.session.revision,
+  );
   const context =
-    "Event: " +
-    workshop.title +
-    ". Selected publisher: " +
+    "Registered publishers: " +
+    partners.map((p) => p.label).join(", ") +
+    ". Use " +
     partner.label +
-    ". Registered: " +
-    partners.map((p) => p.label + " (" + p.access + ")").join(", ") +
-    ".";
+    " only as a default when no publisher or comparison is specified. " +
+    (prior.length
+      ? "Previous check (use explain_rooms for follow-up questions about these observations): " +
+        JSON.stringify(
+          prior.map((f) => ({ publisher: f.partner.label, rows: facts(f.evidence) })),
+        )
+      : "");
   function event(text: string) {
     if (input.signal.aborted) return;
     run.events.push({ ms: Math.round(performance.now() - start), text });
@@ -107,62 +121,63 @@ export async function investigate(input: {
   };
   function available() {
     const tools: Tools = new Map();
-    if (steps.length)
-      tools.set(
-        "finish",
-        "Stop now when requested coverage is complete or access was declined",
-      );
-    const reads = new Map<string, { publishers: readonly Partner[]; scope: Scope }>();
+
+    const reads = new Map<string, { partner: Partner; scope: Channel }>();
     const used = (name: string) => steps.some((s) => s.tool === name);
     const internal = steps[0]?.tool === "approved_room";
-    if (!attempts.size && !internal) {
-      for (const scope of ["calendar", "page", "both"] as const) {
-        const name = "compare_all_" + (scope === "both" ? "page_and_calendar" : scope);
-        reads.set(name, { publishers: partners, scope });
-        tools.set(
-          name,
-          "Compare every publisher's " +
-            (scope === "both" ? "page and calendar" : scope + " only"),
-        );
-      }
-    }
+    const inspect: string[] = [];
     for (const p of partners) {
-      const tries = attempts.get(p) ?? 0;
-      if (internal || (attempts.size && !tries && !used("discover_publishers"))) continue;
-      if (refused.has(p) || tries >= 2) continue;
-      const prior = run.findings.find((f) => f.partner === p);
-      for (const scope of ["both", "calendar", "page"] as const) {
-        if (boundary && boundary !== "both" && scope !== boundary) continue;
+      if (internal || refused.has(p) || blocked.has(p)) continue;
+      if (!steps.some((s) => s.tool === "inspect_publisher" && s.target === p.label))
+        inspect.push(p.label);
+      for (const scope of ["calendar", "page"] as const) {
+        const target = p.label + " " + scope;
+        if (plan && !plan.has(target)) continue;
+        if ((attempts.get(target) ?? 0) >= 2) continue;
+        const prior = run.findings.find((f) => f.partner === p && f.evidence.scope === scope);
         if (
           prior &&
-          (prior.evidence.scope !== scope ||
-            facts(prior.evidence).every(
-              (row) => row.result === "matches" || row.result === "differs",
-            ))
+          facts(prior.evidence).every(
+            (r) => r.result === "matches" || r.result === "differs" || r.result === "pending",
+          )
         )
           continue;
-        const name = (tries ? "retry_" : "check_") + p.label.toLowerCase() + "_" + scope;
-        reads.set(name, { publishers: [p], scope });
-        tools.set(
-          name,
-          (tries ? "Retry this incomplete read once with new consent at " : "Check ") +
-            p.label +
-            " " +
-            (scope === "both" ? "page and calendar" : scope + " only") +
-            " against approval",
-        );
+        reads.set(target, { partner: p, scope });
       }
     }
-    if (!used("approved_room") && !run.approval)
+    if (!plan && reads.size)
+      tools.set("plan_reads", {
+        description:
+          "Check rooms or find outdated publications. Select all for cross-venue comparisons",
+        targets: ["all", ...new Set([...reads.values()].map((r) => r.partner.label))],
+        channels: ["calendar", "page", "both"],
+      });
+    const missing = [...reads.keys()].filter((target) => !attempts.has(target));
+    if (plan && reads.size)
+      tools.set("read_publication", {
+        description: missing.length
+          ? "Check a remaining planned source"
+          : "Retry a failed download with new permission",
+        targets: [...reads.keys()],
+      });
+    if (!plan && inspect.length)
+      tools.set("inspect_publisher", {
+        description:
+          "Check a publisher's live agent capabilities, room catalog and editor policy only",
+        targets: inspect,
+      });
+    if (!plan && !used("approved_room") && !run.approval)
       tools.set(
         "approved_room",
         "Read only the organizer's approved room, no publisher contact",
       );
-    if (!used("discover_publishers") && !internal && !attempts.size)
-      tools.set("discover_publishers", "List registered publishers, access and capabilities");
-    if (!used("recent_checks") && !internal)
+    if (!used("discover_publishers") && !internal && !plan)
+      tools.set("discover_publishers", "List registered publisher names locally");
+    if (!used("recent_checks") && !internal && !plan)
       tools.set("recent_checks", "Read historical checks and latest editor decision");
-    const editable = run.findings.find((f) => f.partner === primary)?.evidence;
+    const editable = run.findings.find(
+      (f) => f.partner === primary && f.evidence.scope === "calendar",
+    )?.evidence;
     if (
       input.allowReview &&
       editable &&
@@ -174,109 +189,166 @@ export async function investigate(input: {
         "suggest_correction",
         "Prepare eligible calendar correction for human review only",
       );
-    if (run.findings.length && !used("explain_rooms"))
+    if ((run.findings.length || prior.length) && !used("explain_rooms"))
       tools.set("explain_rooms", "Explain alias mappings and differences across observations");
     if (!steps.length)
       tools.set("clarify", "Ask for clarification if goal is unclear or unrelated");
 
+    if (steps.length && (!plan || !missing.length))
+      tools.set("finish", "Report completed work and stop");
     return { tools, reads, editable };
   }
-  async function verify(publishers: readonly Partner[], scope: Scope) {
-    const observations = [];
-    for (const p of publishers) {
-      signal.throwIfAborted();
-      const tries = attempts.get(p) ?? 0;
-      attempts.set(p, tries + 1);
-      const permit = (approval: ApprovedSession, inner: AbortSignal) =>
-        budget.decide(async () => {
-          event("Permission requested · " + p.label + " · " + scope);
-          const allowed = await ask(p, scope, approval, inner);
-          if (!allowed) refused.add(p);
-          event(p.label + (allowed ? " · allowed once" : " · declined"));
-          return allowed;
-        });
-      event(
-        (tries ? "Follow-up · " : "") +
-          p.label +
-          (scope === "page" ? " · direct page check" : " · delegated to browser network"),
-      );
-      const outcome =
-        scope === "page"
-          ? await directCheck(scope, permit, signal, demo, p).catch(() => ({
-              kind: "unknown" as const,
-            }))
-          : await checkRoom("Check publications.", permit, signal, null, demo, false, p, scope);
-      signal.throwIfAborted();
-      if (outcome.kind !== "observed") {
-        observations.push({ publisher: p.label, status: outcome.kind });
-        event(
-          p.label + " · " + (outcome.kind === "declined" ? "no access" : "read unavailable"),
-        );
-        continue;
-      }
-      const evidence = outcome.evidence;
-      run.approval = evidence.latest ?? evidence.goal;
-      const stored = remember(demo, evidence, scope === "page");
-      run.findings = [
-        ...run.findings.filter((f) => f.partner !== p),
-        { partner: p, evidence, saved: stored },
-      ];
-      const rows = facts(evidence);
-      const result = {
-        revision: evidence.goal.revision,
-        approved: rooms.find((r) => r === evidence.goal.room),
-        rows,
-        ...(tries === 0 && rows.some((r) => r.result === "unknown" || r.result === "superseded")
-          ? { retryable: true }
-          : {}),
-        review: !!propose(evidence, demo, Date.now()) && input.allowReview,
-      };
-      observations.push({ publisher: p.label, ...result });
-      event(
-        [p.label, ...outcome.agents, ...rows.map((r) => r.channel + " " + r.result)].join(
-          " · ",
-        ),
-      );
+  async function verify(p: Partner, scope: Channel, target: string) {
+    signal.throwIfAborted();
+    const tries = attempts.get(target) ?? 0;
+    attempts.set(target, tries + 1);
+    const permit = (approval: ApprovedSession, inner: AbortSignal) =>
+      budget.decide(async () => {
+        event("Permission requested · " + p.label + " · " + scope);
+        const allowed = await ask(p, scope, approval, inner);
+        if (!allowed) refused.add(p);
+        event(p.label + (allowed ? " · allowed once" : " · declined"));
+        return allowed;
+      });
+    event(
+      (tries ? "Follow-up · " : "") +
+        p.label +
+        (scope === "page" ? " · direct page check" : " · delegated to browser network"),
+    );
+    const outcome =
+      scope === "page"
+        ? await directCheck(scope, permit, signal, demo, p).catch(() => ({
+            kind: "unknown" as const,
+          }))
+        : await checkRoom("Check publications.", permit, signal, null, demo, false, p, scope);
+    signal.throwIfAborted();
+    if (outcome.kind !== "observed") {
+      event(p.label + " · " + (outcome.kind === "declined" ? "no access" : "read unavailable"));
+      return { status: outcome.kind };
     }
+    const evidence = outcome.evidence;
+    run.approval = evidence.latest ?? evidence.goal;
+    const stored = remember(demo, evidence, scope === "page");
+    run.findings = [
+      ...run.findings.filter((f) => f.partner !== p || f.evidence.scope !== scope),
+      { partner: p, evidence, saved: stored },
+    ];
+    const rows = facts(evidence);
+    const result = {
+      revision: evidence.goal.revision,
+      approved: rooms.find((r) => r === evidence.goal.room),
+      rows,
+      ...(tries === 0 && rows.some((r) => r.result === "unknown" || r.result === "superseded")
+        ? { retryable: true }
+        : {}),
+      review: !!propose(evidence, demo, Date.now()) && input.allowReview,
+    };
 
-    return observations;
+    event(
+      [p.label, ...outcome.agents, ...rows.map((r) => r.channel + " " + r.result)].join(" · "),
+    );
+    return result;
   }
   try {
     event(
       "Goal received · " + (input.allowReview ? "review suggestions allowed" : "read only"),
     );
-    for (let turn = 0; turn < 8; turn++) {
+    for (let turn = 0; turn < 10; turn++) {
       signal.throwIfAborted();
       const { tools, reads, editable } = available();
       run.calls++;
       event("Coordinator · requesting action " + run.calls);
-      const tool = await choose(provider, goal, context, steps, tools, signal);
+      const action = await choose(
+        provider,
+        goal,
+        context,
+        steps,
+        tools,
+        signal,
+        prior.length ? undefined : partner.label,
+      );
       signal.throwIfAborted();
-      event("Model selected " + tool);
+      const { tool, target } = action;
+      event("Model selected " + tool + (target ? " · " + target : ""));
       if (tool === "finish" || tool === "clarify") {
+        const checked = new Set(run.findings.map((f) => f.partner)).size;
+        const incomplete = run.plan?.filter(
+          (target) =>
+            !run.findings.some((f) => f.partner.label + " " + f.evidence.scope === target),
+        );
         run.status =
-          tool === "finish"
-            ? run.findings.length === 0
-              ? "No live publication evidence."
-              : run.findings.length === 1
-                ? "Checked one publisher."
-                : "Checked " + run.findings.length + " publishers."
-            : "Please specify a workshop publisher and what to check.";
+          tool === "clarify"
+            ? "Please specify a publisher and what to check."
+            : incomplete?.length
+              ? "No evidence for " + incomplete.join(", ") + "."
+              : !checked
+                ? "No live publication evidence."
+                : checked === 1
+                  ? "Checked one publisher."
+                  : "Checked " + checked + " publishers.";
         event(run.status);
         return;
       }
-      if (tool === "discover_publishers") {
-        run.explanation = partners
-          .map(
-            (p) =>
-              p.label + (p.access === "editor" ? " accepts editor reviews." : " is read only."),
-          )
-          .join(" ");
-        note(
-          tool,
-          partners.map(({ label, access }) => ({ label, access, reads: ["page", "calendar"] })),
-          partners.map((p) => p.label + " · " + p.access).join(" / "),
+      if (tool === "plan_reads") {
+        plan = new Set(
+          [...reads]
+            .filter(
+              ([, r]) =>
+                (target === "all" || target === r.partner.label) &&
+                (action.channel === "both" || action.channel === r.scope),
+            )
+            .map(([name]) => name),
         );
+        if (!plan.size) throw new CheckError("No available sources.");
+        run.plan = [...plan];
+        steps.push({ ...action, result: { planned: run.plan } });
+        event("Planned sources · " + [...plan].join(", "));
+      } else if (tool === "discover_publishers") {
+        const names = partners.map((p) => p.label);
+        run.explanation = "Registered publishers · " + names.join(", ") + ".";
+        note(tool, names, run.explanation);
+      } else if (tool === "inspect_publisher") {
+        const p = partners.find((p) => p.label === target);
+        if (!p || !target) throw new CheckError("Publisher unavailable.");
+        const goal = await release(signal, demo);
+        const consent = await budget.decide(() => ask(p, "capabilities", goal, signal));
+        signal.throwIfAborted();
+        if (!consent) {
+          refused.add(p);
+          steps.push({ tool, target, result: "declined" });
+          event(p.label + " · declined");
+          continue;
+        }
+        try {
+          const [network, policy] = await Promise.all([
+            loadNetwork(networkFor(p), signal, p),
+            readPolicy(p, signal, demo),
+          ]);
+          const result = {
+            agent: network.front,
+            action: network.actionName,
+            catalog: policy.catalog.version,
+            rooms: policy.catalog.rooms.filter((r) => rooms.includes(r)),
+            review: !!policy.review,
+          };
+          steps.push({ tool, target, result });
+          const text =
+            p.label +
+            " · " +
+            result.agent +
+            " · " +
+            result.action +
+            " · catalog " +
+            result.catalog +
+            (result.review ? " · editor review" : " · read only");
+          run.explanation = [run.explanation, text].filter(Boolean).join(". ");
+          event(text);
+        } catch {
+          signal.throwIfAborted();
+          blocked.add(p);
+          steps.push({ tool, target, result: "unverified" });
+          event(p.label + " · capabilities unavailable");
+        }
       } else if (tool === "recent_checks") {
         const result = history(demo);
         run.explanation =
@@ -320,26 +392,51 @@ export async function investigate(input: {
           );
         } else note(tool, { error: "unavailable" }, "Approval unavailable");
       } else if (tool === "explain_rooms") {
+        const previous = !run.findings.length;
+        if (previous) {
+          run.approval = await release(signal, demo);
+          run.findings = prior.map((f) => ({
+            ...f,
+            evidence: {
+              ...f.evidence,
+              latest: f.evidence.latest ? (run.approval ?? null) : null,
+            },
+          }));
+        }
         const observations = run.findings.map((f) => ({
           publisher: f.partner.label,
           rows: facts(f.evidence),
         }));
-        const text = observations
-          .flatMap((o) =>
-            o.rows.map(
-              (r) =>
-                o.publisher +
+        const text = run.findings
+          .flatMap(({ partner: p, evidence: e }) =>
+            evaluate(e, Date.now()).rows.map((r) => {
+              const source =
+                p.label +
                 " " +
                 r.channel +
+                " at " +
+                new Date(e.completed).toISOString().slice(11, 19) +
+                " UTC";
+              if (!r.canonical || !["matches", "differs"].includes(r.result))
+                return source + " · " + (r.reason ?? "Check again.");
+              const alias = r.event?.room !== r.canonical ? r.event?.room + " maps to " : "";
+              return (
+                source +
                 " · " +
-                (r.alias ? "maps to " : "") +
-                (r.room ?? "unresolved") +
-                " · " +
-                r.result,
-            ),
+                alias +
+                r.canonical +
+                " " +
+                (r.result === "matches" ? "matches" : "differs from") +
+                " the approved room " +
+                e.goal.room +
+                " (revision " +
+                e.goal.revision +
+                ")."
+              );
+            }),
           )
-          .join(". ");
-        run.explanation = text + ". See the dated observations below.";
+          .join(" ");
+        run.explanation = (previous ? "From the previous check. " : "") + text;
         note(tool, observations, text);
       } else if (tool === "suggest_correction") {
         if (!editable || !propose(editable, demo, Date.now())) {
@@ -355,12 +452,10 @@ export async function investigate(input: {
           );
         }
       } else {
-        const read = reads.get(tool);
-        if (!read) throw new CheckError("Action unavailable.");
-        const { publishers, scope } = read;
-        boundary ??= scope;
-        const observations = await verify(publishers, scope);
-        steps.push({ tool, result: observations });
+        const read = target && reads.get(target);
+        if (!read || !target || tool !== "read_publication")
+          throw new CheckError("Action unavailable.");
+        steps.push({ tool, target, result: await verify(read.partner, read.scope, target) });
       }
     }
     throw new CheckError("Action limit reached. Review the available evidence.");

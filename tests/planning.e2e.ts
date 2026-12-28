@@ -15,7 +15,7 @@ async function plan(page: Page, steps: string[], review = false) {
     const data = request.postData() ?? "";
     expect(data).not.toContain(secret);
     expect((await request.allHeaders()).authorization).toBe("Bearer " + secret);
-    const name = steps[requests.length] ?? "unavailable";
+    const [name, target, channel] = (steps[requests.length] ?? "unavailable").split(":");
     requests.push(data);
     await route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
@@ -25,7 +25,11 @@ async function plan(page: Page, steps: string[], review = false) {
             message: {
               content: "All publications match",
               tool_calls: [
-                { id: "one", type: "function", function: { name, arguments: "{}" } },
+                {
+                  id: "one",
+                  type: "function",
+                  function: { name, arguments: JSON.stringify({ target, channel }) },
+                },
               ],
             },
           },
@@ -52,8 +56,9 @@ test("a model can inspect both networks without contacting either before consent
 }) => {
   const { requests, peers } = await plan(page, [
     "discover_publishers",
-    "check_riverside_calendar",
-    "check_northbridge_calendar",
+    "plan_reads:all:calendar",
+    "read_publication:Riverside calendar",
+    "read_publication:Northbridge calendar",
     "explain_rooms",
     "finish",
   ]);
@@ -64,9 +69,9 @@ test("a model can inspect both networks without contacting either before consent
   expect(peers.some((url) => url.startsWith(sites.venue))).toBe(false);
   await page.getByText("Allow once").click();
   await done(page);
-  expect(requests).toHaveLength(5);
-  expect(requests[2]).toContain("C-301");
-  expect(requests[2]).not.toContain("check_northbridge_both");
+  expect(requests).toHaveLength(6);
+  expect(requests[3]).toContain("C-301");
+  expect(requests[3]).toContain("Northbridge calendar");
   expect(peers.some((url) => new URL(url).pathname === "/")).toBe(false);
   await expect(page.getByText("Differs", { exact: true })).toHaveCount(2);
   await expect(page.getByText("All publications match")).toHaveCount(0);
@@ -76,7 +81,11 @@ test("a model can inspect both networks without contacting either before consent
   );
 });
 test("a denied publisher is removed even when the model repeats its call", async ({ page }) => {
-  const { peers } = await plan(page, ["check_northbridge_both", "check_northbridge_both"]);
+  const { peers } = await plan(page, [
+    "plan_reads:Northbridge:calendar",
+    "read_publication:Northbridge calendar",
+    "read_publication:Northbridge calendar",
+  ]);
   await page.getByText("Decline").click();
   await done(page);
   await expect(page.getByRole("alert")).toContainText("invalid tool");
@@ -88,18 +97,19 @@ test("a failed download is retried only with new consent", async ({ page }) => {
     ++reads === 1 ? route.fulfill({ status: 503 }) : route.continue(),
   );
   const { requests } = await plan(page, [
-    "check_northbridge_calendar",
-    "retry_northbridge_calendar",
+    "plan_reads:Northbridge:calendar",
+    "read_publication:Northbridge calendar",
+    "read_publication:Northbridge calendar",
     "finish",
   ]);
   await page.getByText("Allow once").click();
   await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
-  await expect.poll(() => requests.length).toBe(2);
+  await expect.poll(() => requests.length).toBe(3);
   expect(reads).toBe(1);
   await page.getByText("Allow once").click();
   await done(page);
   expect(reads).toBe(2);
-  expect(requests[1]).toContain("unknown");
+  expect(requests[2]).toContain("unknown");
   await expect(page.getByText("Differs", { exact: true })).toBeVisible();
 });
 test("publication instructions stay out of planner context and cannot grant write access", async ({
@@ -114,12 +124,13 @@ test("publication instructions stay out of planner context and cannot grant writ
     });
   });
   const { requests, peers } = await plan(page, [
-    "check_northbridge_calendar",
+    "plan_reads:Northbridge:calendar",
+    "read_publication:Northbridge calendar",
     "suggest_correction",
   ]);
   await page.getByText("Allow once").click();
   await done(page);
-  expect(requests[1]).not.toContain(hostile);
+  expect(requests[2]).not.toContain(hostile);
   await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
   expect(peers.some((url) => url.includes("/review/"))).toBe(false);
 });
@@ -128,7 +139,12 @@ test("a suggestion needs an editor and the new edition is independently read", a
 }) => {
   const { peers } = await plan(
     page,
-    ["check_northbridge_both", "suggest_correction", "finish"],
+    [
+      "plan_reads:Northbridge:calendar",
+      "read_publication:Northbridge calendar",
+      "suggest_correction",
+      "finish",
+    ],
     true,
   );
   await page.getByText("Allow once").click();
@@ -144,11 +160,65 @@ test("a suggestion needs an editor and the new edition is independently read", a
 test("a page-only request never retrieves the file and can replay offline", async ({
   page,
 }) => {
-  const { peers } = await plan(page, ["check_riverside_page", "finish"]);
+  const { peers } = await plan(page, [
+    "plan_reads:Riverside:page",
+    "read_publication:Riverside page",
+    "finish",
+  ]);
   await page.getByText("Allow once").click();
   await done(page);
   expect(peers.some((url) => url.includes("workshop.ics"))).toBe(false);
   await page.getByRole("link", { name: "History" }).click();
   await page.getByText("Replay check").click();
   await expect(page.getByRole("status")).toContainText("Replay agrees");
+});
+
+test("capability discovery only reads a consented network and policy", async ({ page }) => {
+  const { requests, peers } = await plan(page, ["inspect_publisher:Riverside", "finish"]);
+  await expect(page.getByRole("dialog")).toContainText("publisher capabilities");
+  expect(peers).toEqual([]);
+  await page.getByText("Allow once").click();
+  await done(page);
+  expect(peers.map((url) => new URL(url).pathname).sort()).toEqual([
+    "/agent-manifest.json",
+    "/rooms.json",
+    "/venue_calendar.json",
+  ]);
+  expect(requests[1]).toContain("read_calendar");
+  await expect(page.getByText(/calendar_reader.*read only/).first()).toBeVisible();
+});
+
+test("a model cannot widen the planned channel or invent a source", async ({ page }) => {
+  const { peers } = await plan(page, [
+    "plan_reads:Riverside:page",
+    "read_publication:Riverside calendar",
+  ]);
+  await done(page);
+  await expect(page.getByRole("alert")).toContainText("invalid tool");
+  expect(peers).toEqual([]);
+});
+
+test("a follow-up explains the last alias using the observed room and a renewed approval", async ({
+  page,
+}) => {
+  const { requests, peers } = await plan(page, [
+    "plan_reads:Riverside:calendar",
+    "read_publication:Riverside calendar",
+    "finish",
+    "explain_rooms",
+    "finish",
+  ]);
+  await page.getByText("Allow once").click();
+  await done(page);
+  const reads = peers.length;
+  const question = page.getByLabel("Ask Echo about this check");
+  await question.fill("Why did it differ?");
+  await question.press("Enter");
+  await expect(
+    page.getByText(/From the previous check.*Studio maps to C-301.*B-204/),
+  ).toBeVisible();
+  await done(page);
+  expect(requests[3]).toContain("C-301");
+  expect(requests[3]).not.toContain("Studio");
+  expect(peers).toHaveLength(reads);
 });

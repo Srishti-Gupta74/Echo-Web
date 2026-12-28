@@ -1,8 +1,19 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { operation } from "./correction";
 import { interpret } from "./interpreter";
+import { readApprovedSession } from "./organizer/src/session";
+import { readJson } from "./organizer/src/transport";
 import { partners } from "./partners";
-import { demoId, edit, event, sites } from "./publication";
+import {
+  customSession,
+  demoId,
+  edit,
+  event,
+  scoped,
+  sessionDraft,
+  sites,
+  slotId,
+} from "./publication";
 import { Ledger, Problem } from "./storage";
 
 type Site = "organizer" | "venue";
@@ -83,6 +94,10 @@ export abstract class Publisher {
   async fetch(req: Request) {
     try {
       const path = new URL(req.url).pathname;
+      if (path === "/initialize" && req.method === "POST") {
+        this.ledger.initialize((await req.json()) as typeof event);
+        return Response.json(this.ledger.current());
+      }
       if (path.startsWith("/review/")) return await this.review(req);
       if (path !== "/control") return this.read(path);
       if (req.method === "GET") return Response.json(this.ledger.current());
@@ -106,7 +121,11 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   const limiter = query || path === "/manage/access" ? env.READS : env.WRITES;
   if (!(await limiter.limit({ key: ip })).success) throw new Problem(429);
   let body = await json(req);
-  const start = path === "/manage/start";
+  const create = path === "/manage/create";
+  const start = path === "/manage/start" || create;
+  const slot = req.headers.get("X-Echo-Event");
+  if ((create || slot !== null) && (!slotId.safeParse(slot).success || site !== "organizer"))
+    throw new Problem(400);
   if (start ? url.searchParams.size !== 0 : url.searchParams.size !== 1) throw new Problem(400);
   let issue = "";
   let key: string;
@@ -115,7 +134,7 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
       .get("cookie")
       ?.match(/(?:^|; )echoOwner=([0-9a-f]{64})(?:;|$)/)?.[1];
     if (!owner) {
-      if (!start) throw new Problem(403);
+      if (!start || slot) throw new Problem(403);
       if (!(await env.WRITES.limit({ key: `new:${ip}` })).success) throw new Problem(429);
       owner = await fingerprint(crypto.randomUUID() + crypto.randomUUID());
       issue =
@@ -124,7 +143,7 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
         "; HttpOnly; Path=/manage; SameSite=Strict; Max-Age=604800" +
         (url.protocol === "https:" ? "; Secure" : "");
     }
-    key = await fingerprint(`venue:${owner}`);
+    key = await fingerprint(`venue:${owner}` + (slot ? ":" + slot : ""));
   } else {
     key = req.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1] ?? "";
     if (!key) throw new Problem(403);
@@ -134,17 +153,22 @@ async function control(req: Request, env: Bindings, site: Site, url: URL) {
   if (!start && url.searchParams.get("demo") !== id) throw new Problem(403);
   if (path === "/manage/access") return Response.json({ key });
 
-  if (!query) {
+  if (create) {
+    const draft = sessionDraft.safeParse(body);
+    if (!draft.success) throw new Problem(400);
+    body = customSession(id, draft.data);
+  } else if (!query) {
     const parsed = edit.safeParse(body);
     if (!parsed.success) throw new Problem(400);
     body = parsed.data;
   }
   const response = await store(env, id).fetch(
-    "https://state/control",
+    create ? "https://state/initialize" : "https://state/control",
     query ? {} : { method: "POST", body: JSON.stringify(body) },
   );
   if (site === "venue" || !response.ok) return response;
-  const state = (await response.json()) as object;
+  const state = (await response.json()) as { session: { uid: string } };
+  if (slot && state.session.uid !== id + "@echo.example") throw new Problem(404);
   return Response.json({ ...state, id }, { headers: issue ? { "Set-Cookie": issue } : {} });
 }
 
@@ -189,7 +213,7 @@ export function service(
   const commands = directory
     ? []
     : site === "organizer"
-      ? ["/manage/start", "/manage/save", "/manage/access"]
+      ? ["/manage/create", "/manage/start", "/manage/save", "/manage/access"]
       : ["/editor/status", "/editor/release"];
   const resources =
     site === "organizer"
@@ -203,6 +227,34 @@ export function service(
       ["/review/prepare", "/review/decide", "/review/status"].includes(path)
     )
       return reviews(req, env, url);
+    if (site !== "organizer" && path === "/initialize") {
+      const id = url.searchParams.get("demo");
+      if (
+        req.method !== "POST" ||
+        req.headers.get("origin") !== origin ||
+        !id ||
+        !demoId.safeParse(id).success ||
+        url.searchParams.size !== 1
+      )
+        throw new Problem(403);
+      if (
+        !(await env.WRITES.limit({ key: req.headers.get("cf-connecting-ip") ?? "local" }))
+          .success
+      )
+        throw new Problem(429);
+      const session = readApprovedSession(
+        await readJson(scoped(origin + "/session.json", id), AbortSignal.timeout(5000)),
+      );
+      if (!session || session.uid !== id + "@echo.example" || session.revision !== 1)
+        throw new Problem(409);
+      const { title, startUtc, endUtc, room } = session;
+      const draft = sessionDraft.parse({ title, startUtc, endUtc, room });
+      const result = await store(env, id).fetch("https://state/initialize", {
+        method: "POST",
+        body: JSON.stringify(customSession(id, draft)),
+      });
+      return new Response(null, { status: result.ok ? 204 : result.status });
+    }
     if (commands.includes(path)) {
       if (req.method === "OPTIONS" && req.headers.get("origin") === origin)
         return new Response(null, {
@@ -266,7 +318,9 @@ export function service(
                 "'self'",
                 ...partners.map((p) => p.origin),
                 "https:",
-                ...(origin === "http://127.0.0.1:5173" ? ["http://127.0.0.1:8191"] : []),
+                ...(origin === "http://127.0.0.1:5173"
+                  ? ["http://127.0.0.1:8191", "http://127.0.0.1:8192"]
+                  : []),
               ]
             : ["'self'"];
         headers.set(
@@ -283,7 +337,11 @@ export function service(
           ].join("; "),
         );
       }
-      if (commands.includes(url.pathname) || url.pathname.startsWith("/review/")) {
+      if (
+        url.pathname === "/initialize" ||
+        commands.includes(url.pathname) ||
+        url.pathname.startsWith("/review/")
+      ) {
         if (req.headers.get("origin") === origin)
           headers.set("Access-Control-Allow-Origin", origin);
       } else if (req.method === "GET" || req.method === "HEAD")

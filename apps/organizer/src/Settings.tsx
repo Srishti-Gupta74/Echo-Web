@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { deviceModel, type Provider, provider } from "./provider";
+import { deviceModel, onDevice, type Provider, provider, secondDeviceModel } from "./provider";
 import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
@@ -20,8 +20,8 @@ export function Settings({
   return (
     <div className={styles.mode}>
       <span>
-        {current === deviceModel
-          ? "On-device AI · Qwen"
+        {current && onDevice(current)
+          ? `On-device AI · ${new URL(current.base).port}`
           : current
             ? `Visitor model · ${new URL(current.base).host}`
             : "Local interpreter · Scripted, no key"}
@@ -53,7 +53,18 @@ export function Settings({
             >
               Use on-device AI
             </button>{" "}
-            Use a trusted local model server on port 8191. No key.
+            Port 8191
+            <br />
+            <button
+              type="button"
+              className={styles.settings}
+              onClick={() => apply(secondDeviceModel)}
+            >
+              Use second local model
+            </button>{" "}
+            Port 8192
+            <br />
+            Use a trusted local model server. No key.
           </p>
         )}
         <p>

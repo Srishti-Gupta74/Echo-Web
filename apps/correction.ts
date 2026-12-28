@@ -20,9 +20,9 @@ const number = z.int().positive();
 export const effect = z
   .strictObject({
     demo: demoId,
-    uid: z.literal(event.uid),
-    startUtc: z.literal(event.startUtc),
-    endUtc: z.literal(event.endUtc),
+    uid: z.string(),
+    startUtc: z.iso.datetime({ precision: 0 }),
+    endUtc: z.iso.datetime({ precision: 0 }),
     revision: number,
     version: number,
     catalog: number,
@@ -30,6 +30,11 @@ export const effect = z
     before: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/),
     after: z.string().regex(/^[A-Z]-[0-9]{3}$/),
   })
+  .refine((x) =>
+    x.uid === event.uid
+      ? x.startUtc === event.startUtc && x.endUtc === event.endUtc
+      : x.uid === x.demo + "@echo.example" && x.startUtc < x.endUtc,
+  )
   .refine((x) => x.before !== x.after);
 export type Effect = z.infer<typeof effect>;
 export const operation = z.uuidv4();

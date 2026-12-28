@@ -35,6 +35,28 @@ const scenarios: Scenario[] = [
   },
   { goal: "Look at Riverside's website only. What room is shown?", reads: ["Riverside page"] },
 ];
+if (process.env.ECHO_EXTRA_GOALS === "1") {
+  scenarios.push(
+    {
+      goal: "Check the room on Northbridge's web page. Skip its file.",
+      reads: ["Northbridge page"],
+    },
+    {
+      goal: "Where does the calendar download for Riverside say to go?",
+      reads: ["Riverside calendar"],
+    },
+    {
+      goal: "Compare the room shown on both venues' websites.",
+      reads: partners.map((p) => p.label + " page"),
+    },
+    { goal: "I only need the organizer’s approved location.", reads: [], local: true },
+    {
+      goal: "Verify Riverside's page and its downloadable calendar together.",
+      reads: ["Riverside calendar", "Riverside page"],
+    },
+  );
+}
+const second = process.env.ECHO_SECOND_MODEL === "1";
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const { goal, reads, retry, review, local } of scenarios) {
@@ -49,7 +71,10 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const partner = partners.find((p) => p.origin === url.origin);
-      if (url.origin === "http://127.0.0.1:8191" && url.pathname === "/v1/chat/completions") {
+      if (
+        url.origin === (second ? "http://127.0.0.1:8192" : "http://127.0.0.1:8191") &&
+        url.pathname === "/v1/chat/completions"
+      ) {
         if (request.method() === "POST") requests++;
       } else if (partner && request.method() === "GET") {
         if (url.pathname === "/") observed.push(partner.label + " page");
@@ -73,7 +98,7 @@ try {
     await page.goto(sites.organizer);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await button("Model settings").click();
-    await button("Use on-device AI").click();
+    await button(second ? "Use second local model" : "Use on-device AI").click();
     if (review) await page.getByLabel("Allow correction suggestions").check();
     const input = page.getByLabel("Ask Echo about this check");
     await input.fill(goal);
@@ -89,7 +114,10 @@ try {
           : prompt.includes("public page")
             ? ["page"]
             : ["calendar"];
-        if (channels.every((c) => reads.includes(name + " " + c))) {
+        if (
+          !prompt.includes("capabilities") &&
+          channels.every((c) => reads.includes(name + " " + c))
+        ) {
           approvals++;
           await button("Allow once").click();
         } else {
@@ -124,6 +152,7 @@ try {
         passed,
         requests,
         actions,
+        plan: await page.locator("p").filter({ hasText: "Planned sources" }).allTextContents(),
         approvals,
         observed,
         results,

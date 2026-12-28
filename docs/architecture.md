@@ -30,7 +30,7 @@ Follow the [setup instructions](../README.md) to run Echo on its three local ori
 llama-server -m qwen.gguf --alias echo-qwen --host 127.0.0.1 --port 8191 -c 4096 -np 1 --jinja --reasoning off --no-webui --log-disable
 ```
 
-In **Model settings**, choose **Use on-device AI**. Type a goal in the bottom field. The local adapter requests a JSON schema from the loopback server. It sends no key. Only select it if you control that server.
+In **Model settings**, choose **Use on-device AI**. Type a goal in the bottom field. The local adapter requests a JSON schema from the loopback server. It sends no key. Only select it if you control that server. To compare another set of weights, run a second server with the same alias on port 8192 and choose **Use second local model**. Each selection stays in this tab until reload.
 
 For hosted planning, enter a compatible HTTPS chat completions base URL, model and personal key. Choose the supported response format, enable **Plan questions with AI**, then select **Apply**. The provider must accept browser requests. It receives the question and compact tool results, which can include recent check summaries. Charges may apply. Keep credentials out of prompts. The key stays in tab memory until switching to local mode or reloading.
 
@@ -49,29 +49,36 @@ The check buttons have fixed scopes. On-device mode uses the scripted network fo
 
 ## Tool and permission boundaries
 
-Native calls use one offered function with an empty argument object. Publisher and channel are encoded in its name. Structured mode accepts only a single `tool` field from the offered names. The browser rebuilds this list on every turn.
+The browser rebuilds the permitted targets after each observation. Both native calls and structured responses must match one offered action and its exact argument schema. The model selects coverage, then decides the order of individual reads. Successful sources leave the list. An incomplete read can be retried once with new consent. A refusal removes the entire publisher for that run.
 
-| Tool family                | Evidence or effect                                                                                                    |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `approved_room`            | Ask the schedule agent for the approved room and revision. Selecting this first keeps the run local to the organizer. |
-| `discover_publishers`      | Read the local registry and its access levels. Peer manifests are fetched only after consent.                         |
-| `check_*`, `compare_all_*` | Request permission separately for each chosen publisher. Read a page, calendar or both.                               |
-| `retry_*`                  | Ask again for a bounded follow-up on an unresolved read. Denied publishers are removed.                               |
-| `recent_checks`            | Read up to three replay-validated local receipts and the latest recorded review status.                               |
-| `explain_rooms`            | Relate observations to the verified catalog mappings.                                                                 |
-| `suggest_correction`       | Offer the existing human review flow when enabled. No model tool can publish.                                         |
-| `finish`, `clarify`        | End the run or ask the visitor to narrow the goal.                                                                    |
+| Tool family           | Evidence or effect                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `approved_room`       | Ask the schedule agent for the approved room and revision. Selecting this first keeps the run local to the organizer. |
+| `discover_publishers` | List registered publisher names locally.                                                                              |
+| `inspect_publisher`   | After consent, validate one peer’s manifest, network, catalog and review policy without reading publications.         |
+| `plan_reads`          | Specify the publisher set and channels to investigate. This step performs no reads.                                   |
+| `read_publication`    | Request permission for one source in the plan and report the observation.                                             |
+| `recent_checks`       | Read up to three replay-validated local receipts and the latest recorded review status.                               |
+| `explain_rooms`       | Explain room mappings from current or previous observations. A follow-up checks the latest organizer revision.        |
+| `suggest_correction`  | Offer the existing human review flow when enabled. No model tool can publish.                                         |
+| `finish`, `clarify`   | End the run or ask the visitor to narrow the goal.                                                                    |
 
-The planner allows eight turns and two attempts per publisher. Its 60-second active budget pauses during a consent prompt for up to five minutes. Individual transport requests have a ten-second timeout. A planner can misunderstand a goal. Check the requested scope before allowing contact.
+The planner allows ten turns and two attempts per source. Its 60-second active budget pauses during a consent prompt for up to five minutes. Individual transport requests have a ten-second timeout. A planner can misunderstand a goal. Check the requested scope before allowing contact.
 
 The browser runs the pinned Cognizant runtime for delegated checks. The organizer coordinator calls the schedule specialist. A permitted venue network supplies the calendar reader. Those specialists use the scripted interpreter in planned checks. Page-only observations use the direct reader. Registered origins and the named networks limit discovery.
 
 The parser checks event identity, interval, room mappings, publication timing and the organizer revision. Live observations expire after 30 seconds. The planner receives compact results instead of website markup, file contents, arbitrary room text or editor credentials. Model prose cannot set the verdict. The editor validates the proposed edition, approval and operation identity separately. When a reply is lost, use **Check status and publications** to reconcile the original operation.
 
+## Event creation
+
+In **Publishers**, select **Create an event** to set a public demo title, UTC interval and initial room. The organizer derives separate edit credentials for each event from its cookie and a random selection ID. Each venue imports the organizer’s initial public revision once. Later organizer changes leave venue editions intact. Northbridge supports calendar reviews. Riverside has no editor.
+
+This browser remembers event titles and selection IDs in local storage. The organizer cookie expires after seven days. A selection link alone cannot restore editor access. Switching events reloads the workspace and clears in-memory planner context. Publisher histories and approval revisions remain scoped to their demo IDs.
+
 ## Evaluate and release
 
-With the three sites and the model running, use `npm run evaluate` for real local model turns in isolated Chrome sessions. It checks observed requests and results, injects one temporary download failure, and declines reads outside each scenario. It never approves a publication. Use `npm run compare` to time the scripted and direct paths. Stop the sites before `npm run check`. The automated provider tests use fixtures and require no inference service.
+With the three sites and the model running, use `npm run evaluate` for real local model turns in isolated Chrome sessions. It checks observed requests and results, injects one temporary download failure, and declines reads outside each scenario. It never approves a publication. Set `ECHO_SECOND_MODEL=1` to evaluate port 8192 and `ECHO_EXTRA_GOALS=1` to include additional paraphrases. Use `npm run compare` to time the scripted and direct paths. Stop the sites before `npm run check`. The automated provider tests use fixtures and require no inference service.
 
 The repository targets local origins. A public deployment needs three independent HTTPS origins. Update the origin registry, all manifests, the organizer network and Riverside worker together. Configure the Worker routes and persistent bindings for each service. Build the frontend assets and verify each Worker bundle with Wrangler’s deploy dry run before publishing. Check cross-origin permissions, public downloads, editor decisions, independent restart recovery and conformance on the actual hosts. Never embed a provider key in a public build.
 
-The demo covers one workshop and two registered publishers. Northbridge supports calendar reviews. Riverside is read only. A hosted download cannot establish what an attendee previously imported into a private calendar. Future extensions could support event selection and onboarding additional publishers with verified catalogs.
+The demo uses two registered origins and a fixed room catalog. Discovery validates these peers only. A hosted download cannot establish what an attendee previously imported into a private calendar.

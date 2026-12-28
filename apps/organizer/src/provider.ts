@@ -19,6 +19,14 @@ export const deviceModel: Provider = Object.freeze({
   planning: true,
 });
 
+export const secondDeviceModel: Provider = Object.freeze({
+  ...deviceModel,
+  base: "http://127.0.0.1:8192/v1",
+});
+export function onDevice(value: Provider | null) {
+  return value === deviceModel || value === secondDeviceModel;
+}
+
 export function provider(
   base: string,
   model: string,

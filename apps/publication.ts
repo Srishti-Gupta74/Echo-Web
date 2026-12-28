@@ -18,6 +18,30 @@ export const event = {
 };
 export const rooms = ["A-101", "B-204", "C-301", "D-402", "E-105"];
 export const demoId = z.string().regex(/^[0-9a-f]{64}$/);
+export const slotId = z.uuidv4();
+export const sessionDraft = z
+  .strictObject({
+    title: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((s) => s === s.trim() && !/[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s)),
+    startUtc: z.iso.datetime({ precision: 0 }),
+    endUtc: z.iso.datetime({ precision: 0 }),
+    room: z.enum(rooms),
+  })
+  .refine((s) => s.startUtc < s.endUtc && s.startUtc >= "1970");
+export type SessionDraft = z.infer<typeof sessionDraft>;
+export function customSession(id: string, draft: SessionDraft) {
+  return {
+    ...event,
+    ...draft,
+    uid: demoId.parse(id) + "@echo.example",
+    revision: 1,
+    name: "Echo events",
+    description: "Organizer-created demo event.",
+  };
+}
 export const channel = z.enum(["page", "calendar"]);
 export type Channel = z.infer<typeof channel>;
 const assignment = z.string().min(1).max(40);

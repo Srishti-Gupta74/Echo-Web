@@ -18,13 +18,13 @@ const first = { approval: event.revision, page: 4, calendar: 7 };
 
 export class Ledger {
   private sql: SqlStorage;
-  readonly profile: Profile;
+  private currentProfile: Profile;
   constructor(
     private state: DurableObjectState,
     private authority: "organizer" | "venue",
   ) {
     this.sql = state.storage.sql;
-    this.profile = state.storage.transactionSync(() => {
+    this.currentProfile = state.storage.transactionSync(() => {
       this.sql.exec(
         "CREATE TABLE IF NOT EXISTS settings (schema_version INTEGER PRIMARY KEY, profile TEXT NOT NULL)",
       );
@@ -50,6 +50,51 @@ export class Ledger {
       }
       return profile;
     });
+  }
+  get profile() {
+    return this.currentProfile;
+  }
+  initialize(workshop: typeof event) {
+    const current = this.profile.workshop;
+    if (current.uid === workshop.uid) {
+      if (
+        current.title !== workshop.title ||
+        current.room !== workshop.room ||
+        current.startUtc !== workshop.startUtc ||
+        current.endUtc !== workshop.endUtc
+      )
+        throw new Problem(409);
+      return;
+    }
+    if (this.profile.workshop.uid !== event.uid) throw new Problem(409);
+    if (
+      this.authority === "venue" &&
+      this.sql.exec("SELECT 1 FROM operations LIMIT 1").toArray().length
+    )
+      throw new Problem(409);
+    const profile = { ...this.profile, workshop };
+    this.state.storage.transactionSync(() => {
+      const channels: Publication[] =
+        this.authority === "organizer" ? ["approval"] : ["page", "calendar"];
+      for (const channel of channels) {
+        if (this.latest(channel).version !== first[channel]) throw new Problem(409);
+        this.sql.exec(
+          "UPDATE releases SET version=1, room=?,published=? WHERE channel=?",
+          workshop.room,
+          new Date().toISOString(),
+          channel,
+        );
+      }
+      this.sql.exec(
+        "UPDATE settings SET profile=? WHERE schema_version=1",
+        JSON.stringify(profile),
+      );
+    });
+    this.currentProfile = profile;
+  }
+  private matches(change: Effect) {
+    const { uid, startUtc, endUtc } = this.profile.workshop;
+    return change.uid === uid && change.startUtc === startUtc && change.endUtc === endUtc;
   }
   private seed(channel: Publication) {
     this.append(channel, first[channel], defaults[channel], true);
@@ -162,7 +207,10 @@ export class Ledger {
           throw new Problem(409);
         return previous;
       }
-      if (!targetMatches(change, this.latest("calendar"), this.profile.catalog, at))
+      if (
+        !this.matches(change) ||
+        !targetMatches(change, this.latest("calendar"), this.profile.catalog, at)
+      )
         throw new Problem(409);
       return this.saveReceipt({
         review: { id, change, expires: at + change.policy.lifetime },
@@ -190,6 +238,7 @@ export class Ledger {
         choice === "decline"
           ? "declined"
           : sourceCurrent &&
+              this.matches(change) &&
               targetMatches(change, this.latest("calendar"), this.profile.catalog, at)
             ? "committed"
             : "stale";
@@ -207,7 +256,7 @@ export class Ledger {
       if (this.authority === "organizer" && change.operation === "approve") {
         this.update("approval", change.revision, change.room, true);
       } else if (this.authority === "organizer" && change.operation === "restore") {
-        this.update("approval", change.revision, defaults.approval, true, true);
+        this.update("approval", change.revision, this.profile.workshop.room, true, true);
       } else if (this.authority === "venue" && change.operation === "release") {
         this.update(
           change.channel,
@@ -219,8 +268,16 @@ export class Ledger {
         );
       } else if (this.authority === "venue" && change.operation === "reset") {
         // Advance both versions even when the rooms match so old tabs cannot publish after reset.
-        this.update("page", change.page, defaults.page, true, true);
-        this.update("calendar", change.calendar, defaults.calendar, true, true);
+        this.update("page", change.page, this.profile.workshop.room, true, true);
+        this.update(
+          "calendar",
+          change.calendar,
+          this.profile.workshop.uid === event.uid
+            ? defaults.calendar
+            : this.profile.workshop.room,
+          true,
+          true,
+        );
       } else throw new Problem(403);
       return this.current();
     });

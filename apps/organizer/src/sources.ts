@@ -12,6 +12,19 @@ export async function release(signal: AbortSignal, demo?: string) {
   return goal;
 }
 
+export function readPolicy(partner: Partner, signal: AbortSignal, demo?: string) {
+  return readJson(scoped(`${partner.origin}/rooms.json`, demo), signal).then((data) => {
+    const policy = policySchema.parse(data);
+    if (
+      policy.catalog.origin !== partner.origin ||
+      (policy.review &&
+        (partner.access !== "editor" || policy.review.destination !== partner.origin))
+    )
+      throw Error();
+    return policy;
+  });
+}
+
 export async function collect(
   scope: Scope,
   goal: ApprovedSession,
@@ -49,18 +62,7 @@ export async function collect(
     }
   }
   const [policy, document, file] = await Promise.all([
-    readJson(scoped(`${partner.origin}/rooms.json`, demo), signal)
-      .then((data) => {
-        const policy = policySchema.parse(data);
-        if (
-          policy.catalog.origin !== partner.origin ||
-          (policy.review &&
-            (partner.access !== "editor" || policy.review.destination !== partner.origin))
-        )
-          throw Error();
-        return policy;
-      })
-      .catch(() => null),
+    readPolicy(partner, signal, demo).catch(() => null),
     scope === "calendar" ? null : read("page"),
     scope === "page" ? null : delegate ? delegate(() => read("calendar")) : read("calendar"),
   ]);

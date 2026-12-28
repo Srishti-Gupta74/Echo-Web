@@ -16,6 +16,7 @@ function App() {
     return (
       <main>
         <p role="alert">{error}</p>
+        <a href="/">Open the original demo</a>
         <button type="button" onClick={() => location.reload()}>
           Reload
         </button>

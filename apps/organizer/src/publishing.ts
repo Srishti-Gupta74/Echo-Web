@@ -1,9 +1,28 @@
 import { z } from "zod";
-import { approval, demoId, type Edit, scoped, sites, venueState } from "../../publication";
+import { partners } from "../../partners";
+import {
+  approval,
+  demoId,
+  type Edit,
+  type SessionDraft,
+  scoped,
+  sites,
+  slotId,
+  venueState,
+} from "../../publication";
 import { CheckError, responseJson } from "./transport";
 
-async function send(path: string, data: Edit | Record<string, never>, key?: string) {
+export const selectedSlot =
+  typeof location === "undefined" ? null : new URL(location.href).searchParams.get("event");
+async function send(
+  path: string,
+  data: Edit | SessionDraft | Record<string, never>,
+  key?: string,
+  slot = selectedSlot,
+) {
   const headers = new Headers({ "Content-Type": "application/json" });
+  if (path.startsWith("/manage/") && slot !== null)
+    headers.set("X-Echo-Event", slotId.parse(slot));
   if (key) headers.set("Authorization", `Bearer ${key}`);
   const res = await fetch(path, {
     method: "POST",
@@ -25,6 +44,23 @@ async function send(path: string, data: Edit | Record<string, never>, key?: stri
       "This request could not be completed. Reload to check the last saved version.",
     );
   return responseJson(res);
+}
+export async function createEvent(slot: string, draft: SessionDraft) {
+  const record = approval.parse(await send("/manage/create", draft, undefined, slot));
+  await Promise.all(
+    partners.map(async (p) => {
+      const response = await fetch(scoped(p.origin + "/initialize", record.id), {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "origin",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok)
+        throw new CheckError("Publisher setup incomplete. Retry to finish this event.");
+    }),
+  );
+  return record;
 }
 export function feedback(error: unknown) {
   return error instanceof CheckError

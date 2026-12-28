@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { expect, it, vi } from "vitest";
 import { permission } from "./correction";
-import { event } from "./publication";
+import { customSession, event } from "./publication";
 import { Ledger } from "./storage";
 
 const { uid, startUtc, endUtc, revision } = event;
@@ -18,7 +18,7 @@ const change = {
   before: "A-101",
   after: "B-204",
 };
-function fixture() {
+function database() {
   const db = new DatabaseSync(":memory:");
   const state = {
     storage: {
@@ -42,6 +42,10 @@ function fixture() {
     },
   } as unknown as DurableObjectState;
   const restart = () => new Ledger(state, "venue");
+  return { db, restart };
+}
+function fixture() {
+  const { db, restart } = database();
   const venue = restart();
   const { review } = venue.prepare(crypto.randomUUID(), change);
   return { db, venue, restart, review };
@@ -77,4 +81,34 @@ it("checks expiry on the venue clock even if a review window remains open", () =
   } finally {
     now.mockRestore();
   }
+});
+
+it("retains the event identity and independent releases after retries and restarts", () => {
+  const { restart } = database();
+  const venue = restart();
+  const session = customSession(change.demo, {
+    title: "Field lab",
+    startUtc,
+    endUtc,
+    room: "D-402",
+  });
+  venue.initialize(session);
+  venue.commit({
+    operation: "release",
+    channel: "calendar",
+    version: 1,
+    room: "E-105",
+    available: true,
+  });
+  const next = restart();
+  next.initialize(session);
+  expect(next.profile.workshop).toEqual(session);
+  expect(next.latest("calendar")).toMatchObject({ version: 2, room: "E-105" });
+  expect(() => next.initialize({ ...session, title: "Other" })).toThrow();
+  expect(() =>
+    next.prepare(crypto.randomUUID(), { ...change, before: "E-105", version: 2 }),
+  ).toThrow();
+  next.commit({ operation: "reset", page: 1, calendar: 2 });
+  expect(restart().latest("calendar").room).toBe("D-402");
+  expect(() => fixture().venue.initialize(session)).toThrow();
 });

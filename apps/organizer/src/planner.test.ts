@@ -46,11 +46,38 @@ it("limits on-device inference to a keyless request with an allowlisted response
     expect(options.redirect).toBe("error");
     return Response.json({ choices: [{ message: { content: '{"tool":"finish"}' } }] });
   });
-  expect(await select("Summarize", deviceModel)).toBe("finish");
+  expect(await select("Summarize", deviceModel)).toEqual({ tool: "finish" });
 });
 it("reports provider throttling without retrying", async () => {
   const request = vi.fn(() => new Response(null, { status: 429 }));
   vi.stubGlobal("fetch", request);
   await expect(select()).rejects.toThrow("rate limit");
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { tool: "plan_reads", target: "unregistered", channel: "page" },
+  { tool: "plan_reads", target: "all", channel: "email" },
+  { tool: "plan_reads", target: "all", channel: "calendar", url: "https://other.example" },
+  { tool: "plan_reads", target: "all" },
+  { tool: "plan_reads", channel: "page" },
+])("rejects an invalid structured plan %j", async (action) => {
+  vi.stubGlobal("fetch", () =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(action) } }] }),
+  );
+  await expect(
+    choose(
+      deviceModel,
+      "Compare downloads",
+      "",
+      [],
+      new Map([
+        [
+          "plan_reads",
+          { description: "Set coverage", targets: ["all"], channels: ["page", "calendar"] },
+        ],
+      ]),
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("invalid tool");
 });
