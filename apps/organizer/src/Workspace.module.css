@@ -225,7 +225,7 @@ dt {
   color: var(--muted);
 }
 
-@container (max-width: 60rem) {
+@container (max-width: 68rem) {
   .bar {
     flex-wrap: wrap;
     padding: 0.7rem var(--gutter) 0;
@@ -244,7 +244,7 @@ dt {
     width: 100%;
     justify-content: space-between;
     gap: 0 0.3rem;
-    font-size: clamp(0.79rem, 4cqi, 1rem);
+    font-size: clamp(0.75rem, 3.2cqi, 1rem);
     flex-wrap: wrap;
   }
   .bar a {

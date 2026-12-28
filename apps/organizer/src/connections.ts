@@ -1,0 +1,130 @@
+import { z } from "zod";
+import type { Approval } from "../../publication";
+import type { Source } from "./agent";
+import { extract } from "./external";
+import { dataset, entry } from "./schedule";
+import { release } from "./sources";
+import { CheckError } from "./transport";
+
+export const names = {
+  workspace: "Workspace approval",
+  web: "Public website",
+  calendar: "Public calendar (.ics)",
+  csv: "CSV schedule",
+  file: "Local calendar or HTML",
+  google: "Google Calendar",
+  sheet: "Google Sheets",
+};
+export type Spec = { id: string; kind: keyof typeof names; value: string; range: string };
+export const initial = (kind: Spec["kind"]): Spec => ({
+  id: crypto.randomUUID(),
+  kind,
+  value: kind === "google" ? "primary" : "",
+  range: "A1:F101",
+});
+const session = crypto.randomUUID();
+const service = (spec: Spec) => (spec.kind === "sheet" ? "sheet" : "calendar");
+const document = z.strictObject({ rows: dataset, skipped: z.int().nonnegative() });
+async function connect(path: string, body: object, signal: AbortSignal) {
+  const res = await fetch("http://127.0.0.1:5176/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    body: JSON.stringify(body),
+    signal: AbortSignal.any([AbortSignal.timeout(15000), signal]),
+  });
+  if (!res.ok)
+    throw new CheckError("Source unavailable. Check its format, address or sign-in.");
+  return (await res.json()) as unknown;
+}
+export async function account(spec: Spec, action: "status" | "forget" | "connect") {
+  const result = await connect(
+    "google",
+    { session, service: service(spec), action },
+    new AbortController().signal,
+  );
+  if (action === "connect") {
+    const { url } = z.object({ url: z.url() }).parse(result);
+    if (new URL(url).origin !== "https://accounts.google.com") throw Error();
+    return { url, connected: false, configured: true };
+  }
+  return {
+    ...z.object({ connected: z.boolean(), configured: z.boolean().optional() }).parse(result),
+    url: "",
+  };
+}
+export function source(spec: Spec, index: number, owner: Approval): Source {
+  const { kind, value, range } = spec;
+  const labels = {
+    workspace: "Organizer",
+    web: "Website",
+    calendar: "Calendar",
+    csv: "CSV",
+    file: "File",
+    google: "Calendar",
+    sheet: "Sheet",
+  };
+  const label = index ? labels[kind] + " " + index : "Reference";
+  const base = { label, address: names[kind] };
+  if (kind === "workspace")
+    return {
+      ...base,
+      address: owner.session.title,
+      read: async (signal) => {
+        const current = await release(signal, owner.id);
+        if (current.uid !== owner.session.uid) throw Error();
+        return {
+          skipped: 0,
+          rows: [
+            entry.parse({
+              uid: current.uid,
+              title: current.title,
+              start: current.startUtc,
+              end: current.endUtc,
+              location: current.room,
+              status: "confirmed",
+              evidence: "Organizer revision " + current.revision,
+            }),
+          ],
+        };
+      },
+    };
+  if (!value.trim()) throw new CheckError("Complete all source details.");
+  if (kind === "file" || kind === "csv")
+    return {
+      ...base,
+      read: async () =>
+        extract(
+          kind === "csv"
+            ? "csv"
+            : value.trimStart().startsWith("BEGIN:VCALENDAR")
+              ? "calendar"
+              : "web",
+          value,
+        ),
+    };
+  if (kind === "sheet" || kind === "google")
+    return {
+      ...base,
+      address: names[kind] + " · " + value + (kind === "sheet" ? " · " + range : ""),
+      read: async (signal) =>
+        document.parse(
+          await connect(
+            "google",
+            { session, service: service(spec), action: "read", id: value, range },
+            signal,
+          ),
+        ),
+    };
+  const url = URL.parse(value);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.hash || url.port)
+    throw new CheckError("Use a public HTTPS address without credentials or a fragment.");
+  return {
+    label,
+    address: url.href,
+    read: async (signal) =>
+      document.parse(await connect("read", { format: kind, url: url.href }, signal)),
+  };
+}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { intent, requestedScope } from "../../intent";
 import { type Partner, partners, primary } from "../../partners";
 import { type Approval, sites } from "../../publication";
@@ -20,6 +20,7 @@ import { Settings } from "./Settings";
 import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
 
+const Investigations = lazy(() => import("./Investigations"));
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -582,6 +583,8 @@ function SessionView({
 }
 function currentPage() {
   switch (location.hash) {
+    case "#investigate":
+      return "Investigate";
     case "#developers":
       return "Developers";
     case "#history":
@@ -640,15 +643,17 @@ export function Workspace({ initial }: { initial: Approval }) {
             Echo
           </span>
           <nav aria-label="Main">
-            {["Workspace", "Publishers", "History", "Developers"].map((label) => (
-              <a
-                key={label}
-                href={"#" + label.toLowerCase()}
-                aria-current={page === label ? "page" : undefined}
-              >
-                {label}
-              </a>
-            ))}
+            {["Workspace", "Investigate", "Publishers", "History", "Developers"].map(
+              (label) => (
+                <a
+                  key={label}
+                  href={"#" + label.toLowerCase()}
+                  aria-current={page === label ? "page" : undefined}
+                >
+                  {label}
+                </a>
+              ),
+            )}
           </nav>
           <span className={styles.demo}>Demo event</span>
           <span>{editor && publishing ? "Venue editor" : "Organizer"}</span>
@@ -660,7 +665,11 @@ export function Workspace({ initial }: { initial: Approval }) {
             {notice}
           </p>
         )}
-        {page === "Developers" ? (
+        {page === "Investigate" ? (
+          <Suspense fallback={<p role="status">Loading sources…</p>}>
+            <Investigations owner={owner} visitor={visitor} select={setVisitor} />
+          </Suspense>
+        ) : page === "Developers" ? (
           <Developers owner={owner} />
         ) : past ? (
           <History demo={owner.id} />

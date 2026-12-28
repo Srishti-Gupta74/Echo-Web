@@ -1,0 +1,281 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { Approval } from "../../publication";
+import { investigateSources, modelDecider, type Plan, type Report, type Source } from "./agent";
+import { initial, type Spec, source } from "./connections";
+import { Findings } from "./Findings";
+import css from "./Investigations.module.css";
+import type { Provider } from "./provider";
+import { Settings } from "./Settings";
+import { SourceEditor } from "./SourceEditor";
+import { CheckError } from "./transport";
+import styles from "./Workspace.module.css";
+
+type Permission = {
+  plan: Plan;
+  reference: Source;
+  sources: Source[];
+  answer: (ok: boolean) => void;
+};
+function Consent({ request }: { request: Permission }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(false)}>
+      <h2 id="permission">Allow this investigation?</h2>
+      <p>
+        Check {request.plan.fields.join(", ")}. Echo reads the reference twice to detect changes
+        and each publication once, with one retry if unavailable.
+      </p>
+      <ul>
+        {[
+          request.reference,
+          ...request.sources.filter((s) => request.plan.targets.includes(s.label)),
+        ].map((s) => (
+          <li key={s.label}>
+            <b>{s.label}</b> · {s.address}
+          </li>
+        ))}
+      </ul>
+      <p>
+        Public URLs are fetched by your local connector. Google requests use your connected
+        account. No edits or messages will be sent.
+      </p>
+      <div className={css.actions}>
+        <button type="button" onClick={() => request.answer(false)}>
+          Decline
+        </button>
+        <button type="button" className={styles.primary} onClick={() => request.answer(true)}>
+          Allow this plan
+        </button>
+      </div>
+    </dialog>
+  );
+}
+export default function Investigations({
+  owner,
+  visitor,
+  select,
+}: {
+  owner: Approval;
+  visitor: Provider | null;
+  select: (value: Provider | null) => void;
+}) {
+  const [items, setItems] = useState<Spec[]>([initial("workspace"), initial("web")]);
+  const [goal, setGoal] = useState("");
+  const [report, setReport] = useState<Report>();
+  const [permission, setPermission] = useState<Permission>();
+  const [activity, log] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => current.current?.abort(), []);
+  function clear() {
+    setReport(undefined);
+    log([]);
+    setError("");
+  }
+  function stop() {
+    current.current?.abort();
+    current.current = null;
+    setPermission(undefined);
+    setBusy(false);
+    setError("Investigation stopped.");
+  }
+  async function start() {
+    if (!visitor?.planning || !goal.trim() || busy) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    current.current = controller;
+    setBusy(true);
+    clear();
+    const began = performance.now();
+    const trace = (line: string) => {
+      if (!signal.aborted)
+        log((prev) => [
+          ...prev,
+          "#" +
+            (prev.length + 1) +
+            " · " +
+            ((performance.now() - began) / 1000).toFixed(1) +
+            "s · " +
+            line,
+        ]);
+    };
+    try {
+      const [reference, ...sources] = items.map((s, i) => source(s, i, owner));
+      if (!reference) throw Error();
+      trace("Request sent to " + new URL(visitor.base).host);
+      const result = await investigateSources({
+        reference,
+        sources,
+        signal,
+        goal: goal.trim(),
+        decide: modelDecider(visitor),
+        log: trace,
+        ...(report ? { previous: report } : {}),
+        permit: (plan, limit) =>
+          new Promise((resolve) => {
+            const answer = (allow: boolean) => {
+              limit.removeEventListener("abort", cancel);
+              if (!signal.aborted) setPermission(undefined);
+              resolve(allow);
+            };
+            const cancel = () => answer(false);
+            if (limit.aborted) return cancel();
+            limit.addEventListener("abort", cancel, { once: true });
+            setPermission({ plan, reference, sources, answer });
+          }),
+      });
+      if (!signal.aborted) {
+        setReport(result);
+        setGoal("");
+      }
+    } catch (e) {
+      if (!signal.aborted)
+        setError(
+          e instanceof CheckError ||
+            (e instanceof Error &&
+              /^(Access declined|Specify the|The reference|Supply a complete|Investigation limit)/.test(
+                e.message,
+              ))
+            ? e.message
+            : "No verified report. Check the reference format, connector and model availability.",
+        );
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <div className={css.root}>
+      <p className={css.eyebrow}>Cross-source verification</p>
+      <h1>Investigate a schedule</h1>
+      <p>
+        Choose the trusted schedule and the publications attendees see. Echo will propose a plan
+        before reading them.
+      </p>
+
+      <fieldset disabled={busy}>
+        <div className={css.block}>
+          {items.map((spec, i) => (
+            <SourceEditor
+              key={spec.id}
+              spec={spec}
+              index={i}
+              update={(value) => {
+                clear();
+                setItems((list) => list.map((item, j) => (j === i ? value : item)));
+              }}
+              {...(i && items.length > 2
+                ? {
+                    remove: () => {
+                      clear();
+                      setItems(items.filter((_, j) => j !== i));
+                    },
+                  }
+                : {})}
+            />
+          ))}
+          <div className={css.actions}>
+            {items.length < 6 && (
+              <button
+                type="button"
+                onClick={() => {
+                  clear();
+                  setItems([...items, initial("calendar")]);
+                }}
+              >
+                + Add publication
+              </button>
+            )}
+            <button
+              type="button"
+              className={css.quiet}
+              onClick={() => {
+                clear();
+                setItems([initial("web"), initial("calendar")]);
+              }}
+            >
+              Use website as reference
+            </button>
+          </div>
+          <details>
+            <summary>Supported formats and privacy</summary>
+            <p>
+              Use direct public HTTPS URLs without private keys. Websites need structured event
+              data or dated event listings. ICS supports individual UTC or all-day events. CSV
+              and Sheets need a title header. Optional columns are uid, location, start, end and
+              status. Use ISO dates or timestamps with offsets. A reference can contain up to
+              100 events. Use unique titles or shared IDs.
+            </p>
+            <p>
+              Only your goal, source types and aggregate counts reach the model. Keep private
+              details out of the goal. Source details stay in this view until you leave.
+            </p>
+          </details>
+        </div>
+      </fieldset>
+      {!busy && (
+        <Settings
+          current={visitor}
+          select={(p) => {
+            clear();
+            select(p);
+          }}
+        />
+      )}
+      {!visitor?.planning && (
+        <p>Choose an on-device model or enable planning in Model settings to begin.</p>
+      )}
+      <form
+        className={css.question}
+        onSubmit={(e) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        <label>
+          {report ? "Follow up or start a new check" : "Investigation goal"}
+          <input
+            placeholder="Compare locations across all sources and draft corrections"
+            maxLength={500}
+            required
+            disabled={busy}
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+          />
+        </label>
+        {busy ? (
+          <button type="button" onClick={stop}>
+            Stop
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!visitor?.planning || !goal.trim()}
+            className={styles.primary}
+          >
+            Investigate →
+          </button>
+        )}
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">{activity.at(-1)}</p>}
+      {activity.length > 0 && (
+        <details open={busy || !!error}>
+          <summary>Activity · {activity.length} steps</summary>
+          <ol>
+            {activity.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {report && <Findings report={report} />}
+      {permission && <Consent request={permission} />}
+    </div>
+  );
+}

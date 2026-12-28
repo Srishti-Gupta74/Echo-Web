@@ -1,0 +1,87 @@
+import { type Report, summary } from "./agent";
+import css from "./Investigations.module.css";
+export function Findings({ report }: { report: Report }) {
+  const counts = report.results.map(summary);
+  const conflicts = counts.reduce((n, r) => n + r.conflicts, 0);
+  const unknown = counts.reduce((n, r) => n + r.unknown, 0);
+  const incomplete = counts.filter((r) => r.skipped || r.failed).length;
+  return (
+    <section aria-label="Schedule evidence">
+      <h2>
+        {conflicts
+          ? conflicts + " field " + (conflicts === 1 ? "conflict" : "conflicts")
+          : incomplete || unknown
+            ? "Some details could not be verified"
+            : "Checked fields agree"}
+      </h2>
+      <p>
+        {report.reference.rows.length} reference events · {unknown} unknown fields ·{" "}
+        {incomplete} incomplete sources ·{" "}
+        {new Date(report.checked).toISOString().slice(0, 19).replace("T", " ")} UTC
+      </p>
+      <p>
+        Showing {report.view} · {report.plan.fields.join(", ")}
+      </p>
+      {report.results.map((result) => {
+        const visible = result.findings.filter(
+          (f) =>
+            report.view === "all" ||
+            f.fields.some(
+              (field) =>
+                field.result === (report.view === "conflicts" ? "conflict" : "unknown"),
+            ),
+        );
+        return (
+          <div className={css.block} key={result.label}>
+            <h3>
+              {result.label} · {new Date(result.at).toISOString().slice(11, 19)} UTC
+            </h3>
+            {result.failure ? (
+              <p>{result.failure}. No verdict.</p>
+            ) : (
+              <>
+                {result.skipped > 0 && (
+                  <p>{result.skipped} unsupported entries skipped. Coverage is incomplete.</p>
+                )}
+                {!visible.length && <p>No rows in this view.</p>}
+                {visible.map(({ observed, expected, fields, reason }) => (
+                  <div className={css.item} key={JSON.stringify(expected)}>
+                    <strong>{expected.title}</strong>
+                    <p>
+                      {expected.evidence} · {observed?.evidence ?? reason}
+                    </p>
+                    {fields.map(({ name, result }) => (
+                      <div key={name} className={css.field} data-state={result}>
+                        <b>{name}</b>
+                        <span>
+                          Expected <code>{expected[name] ?? "—"}</code>
+                        </span>
+                        <span>
+                          Observed <code>{observed?.[name] ?? "—"}</code>
+                        </span>
+                        <strong>{result}</strong>
+                      </div>
+                    ))}
+                    {report.draft && fields.some((f) => f.result === "conflict") && (
+                      <div className={css.draft}>
+                        <b>Correction draft · unsent</b>
+                        {fields
+                          .filter((f) => f.result === "conflict")
+                          .map(({ name }) => (
+                            <p key={name}>
+                              Please update {name} for {expected.title} from {observed?.[name]}{" "}
+                              to {expected[name]}.
+                            </p>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
