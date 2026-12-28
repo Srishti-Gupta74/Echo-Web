@@ -206,7 +206,7 @@ test("a follow-up explains the last alias using the observed room and a renewed 
     "read_publication:Riverside calendar",
     "finish",
     "explain_rooms",
-    "finish",
+    "plan_reads:all:calendar",
   ]);
   await page.getByText("Allow once").click();
   await done(page);
@@ -220,5 +220,11 @@ test("a follow-up explains the last alias using the observed room and a renewed 
   await done(page);
   expect(requests[3]).toContain("C-301");
   expect(requests[3]).not.toContain("Studio");
+  expect(requests).toHaveLength(4);
+  await expect(
+    page
+      .getByText("Previous observations reviewed. No new publisher reads.", { exact: true })
+      .first(),
+  ).toBeVisible();
   expect(peers).toHaveLength(reads);
 });

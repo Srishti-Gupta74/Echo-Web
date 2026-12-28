@@ -189,7 +189,7 @@ export async function investigate(input: {
         "suggest_correction",
         "Prepare eligible calendar correction for human review only",
       );
-    if ((run.findings.length || prior.length) && !used("explain_rooms"))
+    if ((run.findings.length || (!plan && prior.length)) && !used("explain_rooms"))
       tools.set("explain_rooms", "Explain alias mappings and differences across observations");
     if (!steps.length)
       tools.set("clarify", "Ask for clarification if goal is unclear or unrelated");
@@ -437,6 +437,11 @@ export async function investigate(input: {
           )
           .join(" ");
         run.explanation = (previous ? "From the previous check. " : "") + text;
+        if (previous) {
+          run.status = "Previous observations reviewed. No new publisher reads.";
+          event(run.status);
+          return;
+        }
         note(tool, observations, text);
       } else if (tool === "suggest_correction") {
         if (!editable || !propose(editable, demo, Date.now())) {
