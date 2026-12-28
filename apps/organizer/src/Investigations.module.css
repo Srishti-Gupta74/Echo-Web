@@ -154,3 +154,22 @@
     border-bottom: 1px solid var(--rule);
   }
 }
+
+.monitor {
+  border-top: 1px solid var(--rule);
+  margin: 1rem 0;
+}
+.monitor select {
+  font: inherit;
+  color: inherit;
+  background: white;
+  padding: 0.5rem;
+  border: 1px solid #75808a;
+  border-radius: 0.25rem;
+}
+.monitor li {
+  overflow-wrap: anywhere;
+}
+.root dialog {
+  overflow-wrap: anywhere;
+}

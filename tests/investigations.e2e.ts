@@ -51,3 +51,52 @@ test("compares an external listing only after consent and limits model context",
     true,
   );
 });
+
+test("recurring reads are opt-in, bounded to the plan and revocable", async ({ page }) => {
+  const actions = [
+    { tool: "investigate", target: "Website 1", channel: "location" },
+    { tool: "read", target: "Website 1" },
+    { tool: "finish" },
+  ];
+  let reads = 0,
+    model = 0;
+  await page.clock.install();
+  await page.route("http://127.0.0.1:8191/v1/chat/completions", (route) => {
+    model++;
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    });
+  });
+  await page.route("http://127.0.0.1:5176/read", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: {
+        rows: [{ title: "Walk", location: ++reads === 1 ? "Gate" : "Field", evidence: "HTML" }],
+        skipped: 0,
+      },
+    }),
+  );
+  await page.goto("/#investigate");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page.getByLabel("Schedule with headers").fill("title,location\nWalk,Gate");
+  await page.getByLabel("Public HTTPS URL").fill("https://event.example/walk");
+  await button("Model settings").click();
+  await button("Use on-device AI").click();
+  await page.getByLabel("Investigation goal").fill("Check venue");
+  await button("Investigate →").click();
+  await button("Allow this plan").click();
+  await expect(page.getByText("Checked fields agree")).toBeVisible();
+  await page.clock.fastForward(3700000);
+  expect(reads).toBe(1);
+  await page.getByText("Monitor these sources").click();
+  await button("Allow recurring reads").click();
+  await page.clock.fastForward(3601000);
+  await expect(page.getByRole("status")).toContainText("Schedule changed");
+  await expect(page.getByText("1 field conflict")).toBeVisible();
+  await button("Stop monitoring").click();
+  await page.clock.fastForward(3700000);
+  expect(reads).toBe(2);
+  expect(model).toBe(3);
+});

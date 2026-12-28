@@ -170,7 +170,12 @@ export function extract(format: (typeof formats)[number], input: string) {
   let skipped = 0;
   (format === "calendar" ? calendar : web)(input, (value) => {
     try {
-      rows.push(entry.parse(value));
+      const parsed = entry.parse(value);
+      rows.push(
+        format === "web"
+          ? { ...parsed, evidence: parsed.evidence + " · item " + (rows.length + skipped + 1) }
+          : parsed,
+      );
     } catch {
       skipped++;
     }

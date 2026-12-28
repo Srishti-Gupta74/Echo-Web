@@ -4,6 +4,7 @@ import { investigateSources, modelDecider, type Plan, type Report, type Source }
 import { initial, type Spec, source } from "./connections";
 import { Findings } from "./Findings";
 import css from "./Investigations.module.css";
+import { Monitor } from "./Monitor";
 import type { Provider } from "./provider";
 import { Settings } from "./Settings";
 import { SourceEditor } from "./SourceEditor";
@@ -69,6 +70,7 @@ export default function Investigations({
   const [report, setReport] = useState<Report>();
   const [permission, setPermission] = useState<Permission>();
   const [activity, log] = useState<string[]>([]);
+  const [watching, watch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const current = useRef<AbortController | null>(null);
@@ -86,7 +88,7 @@ export default function Investigations({
     setError("Investigation stopped.");
   }
   async function start() {
-    if (!visitor?.planning || !goal.trim() || busy) return;
+    if (!visitor?.planning || !goal.trim() || busy || watching) return;
     const controller = new AbortController();
     const { signal } = controller;
     current.current = controller;
@@ -158,7 +160,7 @@ export default function Investigations({
         before reading them.
       </p>
 
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || watching}>
         <div className={css.block}>
           {items.map((spec, i) => (
             <SourceEditor
@@ -218,7 +220,7 @@ export default function Investigations({
           </details>
         </div>
       </fieldset>
-      {!busy && (
+      {!busy && !watching && (
         <Settings
           current={visitor}
           select={(p) => {
@@ -243,7 +245,7 @@ export default function Investigations({
             placeholder="Compare locations across all sources and draft corrections"
             maxLength={500}
             required
-            disabled={busy}
+            disabled={busy || watching}
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
@@ -255,7 +257,7 @@ export default function Investigations({
         ) : (
           <button
             type="submit"
-            disabled={!visitor?.planning || !goal.trim()}
+            disabled={watching || !visitor?.planning || !goal.trim()}
             className={styles.primary}
           >
             Investigate →
@@ -273,6 +275,16 @@ export default function Investigations({
             ))}
           </ol>
         </details>
+      )}
+      {report && (
+        <Monitor
+          report={report}
+          items={items}
+          owner={owner}
+          update={setReport}
+          active={watching}
+          change={watch}
+        />
       )}
       {report && <Findings report={report} />}
       {permission && <Consent request={permission} />}
