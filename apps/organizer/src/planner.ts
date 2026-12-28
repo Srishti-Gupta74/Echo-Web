@@ -11,11 +11,17 @@ export type Tools = Map<
   string,
   string | { description: string; targets: string[]; channels?: string[] }
 >;
-function schema(tool: string | null, targets?: string[], channels?: string[]) {
+function schema(
+  tool: string | null,
+  targets?: string[],
+  channels?: string[],
+  fieldFirst = false,
+) {
   const properties = {
     ...(tool ? { tool: { type: "string", enum: [tool] } } : {}),
-    ...(targets ? { target: { type: "string", enum: targets } } : {}),
+    ...(!fieldFirst && targets ? { target: { type: "string", enum: targets } } : {}),
     ...(channels ? { channel: { type: "string", enum: channels } } : {}),
+    ...(fieldFirst && targets ? { target: { type: "string", enum: targets } } : {}),
   };
   return {
     type: "object",
@@ -74,25 +80,28 @@ export async function choose(
     { role: "user", content: goal },
   ];
   const first = onDevice(provider) && selected && !steps.length;
+  const scopePrompt = !!taskInstructions && onDevice(provider) && !steps.length;
   const options = structured
     ? {
         messages: [
           {
             role: "system",
-            content: first
-              ? initialPrompt(selected)
-              : instructions +
-                " Select the next tool by name. " +
-                entries
-                  .map(
-                    ({ name, description, targets, channels }) =>
-                      name +
-                      " = " +
-                      description +
-                      (channels ? " (channel: " + channels.join(", ") + ")" : "") +
-                      (targets ? " (target: " + targets.join(", ") + ")" : ""),
-                  )
-                  .join("; "),
+            content: scopePrompt
+              ? taskInstructions
+              : first
+                ? initialPrompt(selected)
+                : instructions +
+                  " Select the next tool by name. " +
+                  entries
+                    .map(
+                      ({ name, description, targets, channels }) =>
+                        name +
+                        " = " +
+                        description +
+                        (channels ? " (channel: " + channels.join(", ") + ")" : "") +
+                        (targets ? " (target: " + targets.join(", ") + ")" : ""),
+                    )
+                    .join("; "),
           },
           {
             role: "user",
@@ -103,7 +112,7 @@ export async function choose(
                   ? "\nOriginal request: "
                   : "\nChoose the next missing source or finish. Original request: ") +
                 goal
-              : first
+              : first || scopePrompt
                 ? goal + " ->"
                 : goal,
           },
@@ -115,7 +124,7 @@ export async function choose(
             strict: true,
             schema: {
               anyOf: entries.map(({ name, targets, channels }) =>
-                schema(name, targets, channels),
+                schema(name, targets, channels, scopePrompt),
               ),
             },
           },

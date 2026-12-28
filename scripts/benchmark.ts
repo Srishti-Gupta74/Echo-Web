@@ -80,7 +80,11 @@ for (const [target, ...names] of scopes)
   }
 const vite = await createServer({
   configFile: false,
-  server: { middlewareMode: true, watch: null, hmr: false },
+  server: {
+    middlewareMode: true,
+    watch: null,
+    hmr: { port: process.env.ECHO_SECOND_MODEL === "1" ? 24681 : 24682, host: "127.0.0.1" },
+  },
   appType: "custom",
 });
 try {
