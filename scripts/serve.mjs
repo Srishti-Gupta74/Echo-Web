@@ -43,6 +43,16 @@ for (const [site, port] of Object.entries(sites)) {
     if (code) process.exitCode = code;
   });
 }
+if (!selected || selected === "organizer") {
+  const reader = spawn(process.execPath, [resolve(root, "scripts/connectors.ts")], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  reader.on("exit", (code) => {
+    if (code) process.exitCode = code;
+  });
+  children.push(reader);
+}
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     for (const child of children) child.kill();

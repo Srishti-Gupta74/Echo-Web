@@ -319,7 +319,7 @@ export function service(
                 ...partners.map((p) => p.origin),
                 "https:",
                 ...(origin === "http://127.0.0.1:5173"
-                  ? ["http://127.0.0.1:8191", "http://127.0.0.1:8192"]
+                  ? ["http://127.0.0.1:8191", "http://127.0.0.1:8192", "http://127.0.0.1:5176"]
                   : []),
               ]
             : ["'self'"];

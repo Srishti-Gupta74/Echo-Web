@@ -12,6 +12,7 @@
   "scripts": {
     "runtime": "node scripts/runtime.mjs",
     "build:reader": "npm run runtime && vite build apps/venue --config apps/venue/vite.config.ts",
+    "connectors": "node scripts/connectors.ts",
     "dev": "npm run build && node scripts/serve.mjs",
     "build": "npm run build:reader && npm run build -w @echo/organizer",
     "lint": "biome check .",
