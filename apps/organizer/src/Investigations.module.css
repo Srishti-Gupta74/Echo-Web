@@ -173,3 +173,29 @@
 .root dialog {
   overflow-wrap: anywhere;
 }
+.root .options {
+  margin: 1rem 0;
+}
+.options legend {
+  font-weight: 700;
+  padding: 0;
+}
+.options label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.options input {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+.options .actions {
+  margin-top: 0;
+}
+.options span {
+  min-width: 0;
+}

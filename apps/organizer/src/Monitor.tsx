@@ -74,7 +74,7 @@ export function Monitor({
             decide: async () => {
               throw Error();
             },
-            permit: async () => false,
+            permit: async () => null,
             log: () => {},
           },
           report.plan,

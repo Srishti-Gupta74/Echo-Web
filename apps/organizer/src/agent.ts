@@ -107,7 +107,7 @@ export type Run = {
   signal: AbortSignal;
   decide: Decide;
   previous?: Report;
-  permit: (plan: Plan, signal: AbortSignal) => Promise<boolean>;
+  permit: (plan: Plan, signal: AbortSignal) => Promise<Plan | null>;
   log: (text: string) => void;
 };
 export async function investigateSources(run: Run, replay?: Plan): Promise<Report> {
@@ -154,10 +154,18 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
       const fields = groups.get(choice.channel ?? "");
       if (choice.tool !== "investigate" || !fields || !choice.target)
         throw Error("Specify the publications and fields to compare.");
-      plan = { targets: choice.target === "all" ? labels : [choice.target], fields };
-      steps.push({ ...choice, result: { sources: plan.targets, fields } });
-      if (!(await budget.decide(() => run.permit(plan as Plan, signal))))
-        throw Error("Access declined. No sources contacted.");
+      const proposal = { targets: choice.target === "all" ? labels : [choice.target], fields };
+      const approved = await budget.decide(() => run.permit(proposal, signal));
+      if (!approved) throw Error("Access declined. No sources contacted.");
+      if (
+        !approved.fields.length ||
+        new Set(approved.fields).size !== approved.fields.length ||
+        approved.fields.some((field) => !fieldNames.includes(field))
+      )
+        throw Error("Invalid fields.");
+      plan = approved;
+      run.log("Approved · " + plan.targets.join(", ") + " · " + plan.fields.join(", "));
+      steps.push({ ...choice, result: { sources: plan.targets, fields: plan.fields } });
     }
     signal.throwIfAborted();
     const selected = run.sources.filter((s) => plan.targets.includes(s.label));

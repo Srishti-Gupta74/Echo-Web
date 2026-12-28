@@ -75,6 +75,38 @@ In **Publishers**, select **Create an event** to set a public demo title, UTC in
 
 This browser remembers event titles and selection IDs in local storage. The organizer cookie expires after seven days. A selection link alone cannot restore editor access. Switching events reloads the workspace and clears in-memory planner context. Publisher histories and approval revisions remain scoped to their demo IDs.
 
+## Investigate connected schedules
+
+Run `npm run dev` and open **Investigate** in the organizer. The three sites share a local read connector on port 5176 that accepts requests from the organizer origin. Keep the connector on loopback. Choose a planning model and enter one trusted reference plus one to five publications.
+
+To try an offline comparison with a local model, select **CSV schedule** for both inputs. Paste the first block as the reference and the second as the publication.
+
+```csv
+uid,title,location,start
+42,Design clinic,Studio,2028-03-07T10:00:00+05:30
+```
+
+```csv
+uid,title,location,start
+42,Design clinic,Library,2028-03-07T04:30:00Z
+```
+
+Ask “Check the time and room and draft corrections.” Review the proposed scope. Select just **start** and **location** and allow the plan. The start times represent the same instant. The room differs. Inspect the evidence and **Activity** to see which actions the model chose. Drafts use the verified field values and stay unsent.
+
+The model receives the goal, numbered source types, permitted actions and summary counts. It chooses coverage, orders reads and can retry a failed read once, request a draft or filter previous evidence. Only approved targets can be read. Echo checks the reference again before returning a fresh report. **Monitor these sources** repeats the approved plan without model calls while the view remains open. Sleeping tabs can delay checks. Pasted data and local files remain snapshots.
+
+### Source formats
+
+- CSV and Sheets need a unique header row with `title`. Optional columns are `uid`, `location`, `start`, `end` and `status` (confirmed, cancelled or tentative). Use ISO dates or timestamps with explicit UTC offsets.
+- Use direct public HTTPS links without secrets or redirects. The connector resolves public IPv4 addresses and limits each download to 1 MiB. The parser looks for JSON-LD events or dated HTML listings with headings. It does not execute page scripts. Calendar files support individual UTC and all-day entries.
+- Provide 1–100 complete reference rows. Publications can have up to 1,500 supported entries. Echo checks each reference event against each selected publication. Extra publication events are outside the comparison. Shared unique identifiers take priority. A unique title can link events when an identifier is missing. Conflicting identifiers, ambiguous matches and unavailable fields yield unknown results.
+
+For optional account reads, enable the corresponding Google API and create a desktop OAuth client. Keep the downloaded JSON outside the repository. Set `ECHO_GOOGLE_CLIENT` to its absolute path before starting Echo. Select **Google Calendar** or **Google Sheets**, enter a calendar ID or a spreadsheet ID and A1 range, then choose **Connect Google**, **Open Google sign-in** and **Check connection**. Each service requests its own read-only scope. Calendar reads cover the next 90 days and reject paginated responses. The connector keeps access tokens in memory for up to one hour. Reloading loses the tab session. **Disconnect** clears local access for that service.
+
+### Measure planning
+
+With the model running, use `npm run benchmark` to evaluate 100 initial plan selections. Set `ECHO_SECOND_MODEL=1` for port 8192. The suite combines four source scopes, five field groups and five phrasings. Each record shows the expected and selected actions and elapsed time. The summary measures exact scope selection and latency. Full workflow checks run separately.
+
 ## Evaluate and release
 
 With the three sites and the model running, use `npm run evaluate` for real local model turns in isolated Chrome sessions. It checks observed requests and results, injects one temporary download failure, and declines reads outside each scenario. It never approves a publication. Set `ECHO_SECOND_MODEL=1` to evaluate port 8192 and `ECHO_EXTRA_GOALS=1` to include additional paraphrases. Use `npm run compare` to time the scripted and direct paths. Stop the sites before `npm run check`. The automated provider tests use fixtures and require no inference service.

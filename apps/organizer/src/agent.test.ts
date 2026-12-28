@@ -11,7 +11,7 @@ function trial(actions: Action[]) {
     reference: { label: "Reference", address: "", read },
     sources: ["Sheet", "Calendar"].map((label) => ({ label, address: "", read })),
     signal: new AbortController().signal,
-    permit: async () => true,
+    permit: async (p) => p,
     log: () => {},
     decide,
   };
@@ -41,7 +41,7 @@ it("responds to unavailable sources with bounded retries and keeps raw data loca
 });
 it("rejects widening, denials and invalid arguments", async () => {
   const { run, read } = trial([plan]);
-  run.permit = async () => false;
+  run.permit = async () => null;
   await expect(investigateSources(run)).rejects.toThrow("declined");
   expect(read).not.toHaveBeenCalled();
   await expect(
@@ -64,4 +64,11 @@ it("rejects a changing reference", async () => {
     skipped: 0,
   });
   await expect(investigateSources(run)).rejects.toThrow("changed");
+});
+
+it("keeps model reads inside a corrected plan", async () => {
+  const { run, read } = trial([plan, { tool: "read", target: "Calendar" }]);
+  run.permit = async () => ({ targets: ["Sheet"], fields: ["status"] });
+  await expect(investigateSources(run)).rejects.toThrow("Invalid");
+  expect(read).toHaveBeenCalledTimes(1);
 });

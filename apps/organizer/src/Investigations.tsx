@@ -8,6 +8,7 @@ import { Monitor } from "./Monitor";
 import type { Provider } from "./provider";
 import { Settings } from "./Settings";
 import { SourceEditor } from "./SourceEditor";
+import { fieldNames } from "./schedule";
 import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
@@ -15,9 +16,11 @@ type Permission = {
   plan: Plan;
   reference: Source;
   sources: Source[];
-  answer: (ok: boolean) => void;
+  answer: (plan: Plan | null) => void;
 };
 function Consent({ request }: { request: Permission }) {
+  const [targets, setTargets] = useState(request.plan.targets);
+  const [fields, setFields] = useState(request.plan.fields);
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -25,31 +28,70 @@ function Consent({ request }: { request: Permission }) {
     return () => dialog?.close();
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(false)}>
+    <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(null)}>
       <h2 id="permission">Allow this investigation?</h2>
+      <p>Review the model’s selections. Change the scope before allowing any reads.</p>
       <p>
-        Check {request.plan.fields.join(", ")}. Echo reads the reference twice to detect changes
-        and each publication once, with one retry if unavailable.
+        <b>Reference</b> · {request.reference.address}
       </p>
-      <ul>
-        {[
-          request.reference,
-          ...request.sources.filter((s) => request.plan.targets.includes(s.label)),
-        ].map((s) => (
-          <li key={s.label}>
-            <b>{s.label}</b> · {s.address}
-          </li>
+      <fieldset className={css.options}>
+        <legend>Publications</legend>
+        {request.sources.map((s) => (
+          <label key={s.label}>
+            <input
+              type="checkbox"
+              checked={targets.includes(s.label)}
+              onChange={(e) =>
+                setTargets(
+                  e.target.checked
+                    ? [...targets, s.label]
+                    : targets.filter((v) => v !== s.label),
+                )
+              }
+            />
+            <span>
+              <b>{s.label}</b> · {s.address}
+            </span>
+          </label>
         ))}
-      </ul>
+      </fieldset>
+      <fieldset className={css.options}>
+        <legend>Fields to compare</legend>
+        <div className={css.actions}>
+          {fieldNames.map((name) => (
+            <label key={name}>
+              <input
+                type="checkbox"
+                checked={fields.includes(name)}
+                onChange={(e) =>
+                  setFields(
+                    e.target.checked ? [...fields, name] : fields.filter((v) => v !== name),
+                  )
+                }
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p>
+        Echo reads the reference twice to detect changes and each selected publication once,
+        with one retry if unavailable.
+      </p>
       <p>
         Public URLs are fetched by your local connector. Google requests use your connected
         account. No edits or messages will be sent.
       </p>
       <div className={css.actions}>
-        <button type="button" onClick={() => request.answer(false)}>
+        <button type="button" onClick={() => request.answer(null)}>
           Decline
         </button>
-        <button type="button" className={styles.primary} onClick={() => request.answer(true)}>
+        <button
+          type="button"
+          disabled={!targets.length || !fields.length}
+          className={styles.primary}
+          onClick={() => request.answer({ targets, fields })}
+        >
           Allow this plan
         </button>
       </div>
@@ -121,12 +163,12 @@ export default function Investigations({
         ...(report ? { previous: report } : {}),
         permit: (plan, limit) =>
           new Promise((resolve) => {
-            const answer = (allow: boolean) => {
+            const answer = (allow: Plan | null) => {
               limit.removeEventListener("abort", cancel);
               if (!signal.aborted) setPermission(undefined);
               resolve(allow);
             };
-            const cancel = () => answer(false);
+            const cancel = () => answer(null);
             if (limit.aborted) return cancel();
             limit.addEventListener("abort", cancel, { once: true });
             setPermission({ plan, reference, sources, answer });
