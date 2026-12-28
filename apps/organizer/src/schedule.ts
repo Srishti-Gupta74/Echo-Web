@@ -10,19 +10,16 @@ const text = z
   .refine((v) => !/[\p{Cc}\p{Cf}]/u.test(v));
 const date = z.iso.date();
 const instant = z.iso.datetime({ offset: true });
-function time(value: string) {
-  if (date.safeParse(value).success) return value;
-  if (!instant.safeParse(value).success || !Number.isFinite(Date.parse(value)))
-    throw Error("Use an ISO date or a timestamp with a time zone.");
-  return new Date(value).toISOString();
-}
+const time = text
+  .pipe(z.union([date, instant.refine((v) => Number.isFinite(Date.parse(v)))]))
+  .transform((value) => (value.length === 10 ? value : new Date(value).toISOString()));
 export const entry = z
   .strictObject({
     title: text,
     uid: text.optional(),
     location: text.optional(),
-    start: text.transform(time).optional(),
-    end: text.transform(time).optional(),
+    start: time.optional(),
+    end: time.optional(),
     status: z.enum(["confirmed", "cancelled", "tentative"]).optional(),
     evidence: text,
   })
@@ -37,25 +34,41 @@ export type Finding = {
 };
 const normalize = (v: string) => v.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 
+function index(rows: Entry[]) {
+  const ids = new Map<string, Entry | null>();
+  const titles = new Map<string, Entry | null>();
+  for (const row of rows) {
+    if (row.uid) ids.set(row.uid, ids.has(row.uid) ? null : row);
+    const title = normalize(row.title);
+    titles.set(title, titles.has(title) ? null : row);
+  }
+  return { ids, titles };
+}
+
 export function compareSchedules(
   reference: Entry[],
   source: Entry[],
   fields: readonly Field[],
 ): Finding[] {
+  const trusted = index(reference);
+  const published = index(source);
   return reference.map((expected) => {
-    const ids = expected.uid ? source.filter((r) => r.uid === expected.uid) : [];
-    const byName = (r: Entry) => normalize(r.title) === normalize(expected.title);
-    const names = source.filter(byName);
-    const candidates = ids.length ? ids : names;
-    const observed =
-      candidates.length === 1 && (ids.length || reference.filter(byName).length === 1)
-        ? candidates[0]
-        : undefined;
-    const reason = observed
-      ? undefined
-      : candidates.length
-        ? "More than one possible event"
-        : "No corresponding event";
+    const title = normalize(expected.title);
+    const id = expected.uid;
+    const sameId = id ? published.ids.get(id) : undefined;
+    const candidate = sameId === undefined ? published.titles.get(title) : sameId;
+    let reason: string | undefined;
+    if (candidate === undefined) reason = "No corresponding event";
+    else if (
+      !candidate ||
+      (id && !trusted.ids.get(id)) ||
+      (candidate.uid && !published.ids.get(candidate.uid)) ||
+      (!sameId &&
+        (!trusted.titles.get(title) || (candidate.uid && trusted.ids.has(candidate.uid))))
+    )
+      reason = "More than one possible event";
+    else if (id && candidate.uid && id !== candidate.uid) reason = "Event identifiers differ";
+    const observed = reason ? undefined : candidate;
     return {
       expected,
       ...(observed ? { observed } : {}),

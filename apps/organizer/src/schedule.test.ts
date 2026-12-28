@@ -35,3 +35,23 @@ it("preserves quoted cells and validates the entire schedule", () => {
   ])
     expect(() => readCsv(csv)).toThrow();
 });
+it("requires unique identities and never reuses a renamed event by title", () => {
+  const renamed = { ...source, title: "Workshop" };
+  const other = { ...source, uid: "two" };
+  const anonymous = { ...source, uid: undefined };
+  for (const [ref, rows] of [
+    [[source], [other]],
+    [[source, renamed], [source]],
+    [[anonymous], [source, renamed]],
+    [[source, anonymous], [anonymous]],
+  ] as const) {
+    const result = compareSchedules([...ref], [...rows], ["location"]);
+    expect(result.every((f) => !f.observed && f.fields[0]?.result === "unknown")).toBe(true);
+  }
+  const result = compareSchedules([renamed, anonymous], [source], ["title"]);
+  expect(result.map((f) => f.fields[0]?.result)).toEqual(["conflict", "unknown"]);
+  expect(compareSchedules([anonymous], [source], ["location"])[0]?.observed).toBe(source);
+});
+it("reports invalid timestamps through schema validation", () => {
+  expect(entry.safeParse({ ...source, start: "tomorrow" }).success).toBe(false);
+});
