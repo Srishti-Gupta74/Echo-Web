@@ -13,6 +13,7 @@ import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
 type Permission = {
+  manual: boolean;
   plan: Plan;
   reference: Source;
   sources: Source[];
@@ -30,7 +31,11 @@ function Consent({ request }: { request: Permission }) {
   return (
     <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(null)}>
       <h2 id="permission">Allow this investigation?</h2>
-      <p>Review the model’s selections. Change the scope before allowing any reads.</p>
+      <p>
+        {request.manual
+          ? "Select the publications and fields to check. This check makes no model calls."
+          : "Review the model’s selections. Change the scope before allowing any reads."}
+      </p>
       <p>
         <b>Reference</b> · {request.reference.address}
       </p>
@@ -75,8 +80,8 @@ function Consent({ request }: { request: Permission }) {
         </div>
       </fieldset>
       <p>
-        Echo reads the reference twice to detect changes and each selected publication once,
-        with one retry if unavailable.
+        Echo reads the reference twice to detect changes and each selected publication once
+        {request.manual ? "." : ", with one retry if unavailable."}
       </p>
       <p>
         Public URLs are fetched by your local connector. Google requests use your connected
@@ -129,8 +134,9 @@ export default function Investigations({
     setBusy(false);
     setError("Investigation stopped.");
   }
-  async function start() {
-    if (!visitor?.planning || !goal.trim() || busy || watching) return;
+  async function start(manual = false) {
+    const planner = manual ? null : visitor;
+    if (busy || watching || (!manual && (!planner?.planning || !goal.trim()))) return;
     const controller = new AbortController();
     const { signal } = controller;
     current.current = controller;
@@ -153,13 +159,17 @@ export default function Investigations({
     try {
       const [reference, ...sources] = items.map((s, i) => source(s, i, owner));
       if (!reference) throw Error();
-      trace("Request sent to " + new URL(visitor.base).host);
+      trace(
+        planner
+          ? "Request sent to " + new URL(planner.base).host
+          : "Manual check · no model calls",
+      );
       const result = await investigateSources({
         reference,
         sources,
         signal,
-        goal: goal.trim(),
-        decide: modelDecider(visitor),
+        goal: manual ? "" : goal.trim(),
+        decide: planner ? modelDecider(planner) : null,
         log: trace,
         ...(report ? { previous: report } : {}),
         permit: (plan, limit) =>
@@ -172,12 +182,12 @@ export default function Investigations({
             const cancel = () => answer(null);
             if (limit.aborted) return cancel();
             limit.addEventListener("abort", cancel, { once: true });
-            setPermission({ plan, reference, sources, answer });
+            setPermission({ manual, plan, reference, sources, answer });
           }),
       });
       if (!signal.aborted) {
         setReport(result);
-        setGoal("");
+        if (!manual) setGoal("");
       }
     } catch (e) {
       if (!signal.aborted)
@@ -275,13 +285,20 @@ export default function Investigations({
         />
       )}
       {!visitor?.planning && (
-        <p>Choose an on-device model or enable planning in Model settings to begin.</p>
+        <p>
+          Choose a model for a planned investigation or select the sources and fields yourself.
+        </p>
       )}
-      {report && !busy && !watching && (
+      {report && visitor?.planning && !busy && !watching && (
         <p>
           Ask about this report, draft corrections from its evidence or recheck affected
           sources. A new check replaces these results.
         </p>
+      )}
+      {!busy && !watching && (
+        <button type="button" className={css.quiet} onClick={() => start(true)}>
+          Check without a model
+        </button>
       )}
       <form
         className={css.question}
@@ -296,7 +313,7 @@ export default function Investigations({
             placeholder="Compare locations across all sources and draft corrections"
             maxLength={500}
             required
-            disabled={busy || watching}
+            disabled={busy || watching || !visitor?.planning}
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />

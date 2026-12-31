@@ -63,7 +63,7 @@ The browser rebuilds the permitted targets after each observation. Both native c
 | `suggest_correction`  | Offer the existing human review flow when enabled. No model tool can publish.                                         |
 | `finish`, `clarify`   | End the run or ask the visitor to narrow the goal.                                                                    |
 
-For a new on-device Workspace publication plan, Echo asks the same model to interpret the request a second time with different instructions. Both calls see the available tools and publisher names. Disagreement appears in the permission dialog. It can indicate ambiguity, and agreement cannot establish correctness. **Edit planned sources** lets the organizer change the proposed set before the first read. **Replan** cancels the pending request, constrains subsequent tool choices to that selection and asks for fresh permission. Hosted planners skip the second interpretation.
+For an initial on-device Workspace publication plan, the model proposes a tool, publisher scope and publication format. A second local call extracts only the format from the goal. This separates how many venues to check from whether the request covers pages, calendars or both. The proposal uses the first call’s publisher scope and the second call’s format. If the formats disagree, the dialog shows the original choice as an alternative. Disagreements and plans covering both formats require explicit scope confirmation or replanning before contact. Declining at that step cancels the plan. Check the selected publishers even if the formats agree. **Edit planned sources** lets the organizer change the proposed set. **Replan** cancels the pending request, constrains subsequent tool choices to the selection and asks for fresh permission. Hosted planners skip the second call.
 
 The planner allows ten turns and two attempts per source. Its 60-second active budget pauses during a consent prompt for up to five minutes. Individual transport requests have a ten-second timeout. A planner can misunderstand a goal. Check the requested scope before allowing contact.
 
@@ -79,7 +79,7 @@ This browser remembers event titles and selection IDs in local storage. The orga
 
 ## Investigate connected schedules
 
-Run `npm run dev` and open **Investigate** in the organizer. The organizer uses a local read connector on port 5176 that accepts requests from the organizer origin. Keep the connector on loopback. Choose a planning model and enter one trusted reference plus one to five publications.
+Run `npm run dev` and open **Investigate** in the organizer. The organizer uses a local read connector on port 5176 that accepts requests from the organizer origin. Keep the connector on loopback. Enter one trusted reference plus one to five publications. Choose a planning model or select **Check without a model**. Manual checks start with no publications or fields selected. After consent they check the selected publications once without inference or automatic retries.
 
 To try an offline comparison with a local model, select **CSV schedule** for both inputs. Paste the first block as the reference and the second as the publication.
 

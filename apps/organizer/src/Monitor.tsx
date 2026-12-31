@@ -80,9 +80,7 @@ export function Monitor({
             reference,
             goal: "",
             signal,
-            decide: async () => {
-              throw Error();
-            },
+            decide: null,
             permit: async () => null,
             log: () => {},
           },

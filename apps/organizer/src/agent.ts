@@ -162,7 +162,7 @@ export type Run = {
   reference: Source;
   goal: string;
   signal: AbortSignal;
-  decide: Decide;
+  decide: Decide | null;
   previous?: Report;
   permit: (plan: Plan, signal: AbortSignal) => Promise<Plan | null>;
   log: (text: string) => void;
@@ -174,6 +174,7 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
   const steps: Step[] = [];
   const next = async (context: string, tools: Tools) => {
     signal.throwIfAborted();
+    if (!run.decide) throw Error("No planner selected.");
     const action = await run.decide(run.goal, context, steps, tools, signal);
     signal.throwIfAborted();
     const spec = tools.get(action.tool);
@@ -196,7 +197,7 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
     let plan = replay;
     if (!plan) {
       const { context, tools, pending } = opening(labels, run.previous);
-      const choice = await next(context, tools);
+      const choice: Action = run.decide ? await next(context, tools) : { tool: "manual" };
       if (choice.tool === "prepare" && run.previous) {
         run.log("Drafted from previous evidence · no new reads");
         return { ...run.previous, draft: true, view: "conflicts" };
@@ -214,8 +215,9 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
         };
       }
       const fields = groups.get(choice.channel ?? "");
-      const proposal =
-        choice.tool === "recheck" && choice.target
+      const proposal: Plan | undefined = !run.decide
+        ? { targets: [], fields: [] }
+        : choice.tool === "recheck" && choice.target
           ? pending.get(choice.target)
           : choice.tool === "investigate" && fields && choice.target
             ? { targets: choice.target === "all" ? labels : [choice.target], fields }
@@ -231,7 +233,8 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
         throw Error("Invalid fields.");
       plan = approved;
       run.log("Approved · " + plan.targets.join(", ") + " · " + plan.fields.join(", "));
-      steps.push({ ...choice, result: { sources: plan.targets, fields: plan.fields } });
+      if (run.decide)
+        steps.push({ ...choice, result: { sources: plan.targets, fields: plan.fields } });
     }
     signal.throwIfAborted();
     const selected = run.sources.filter((s) => plan.targets.includes(s.label));
@@ -263,7 +266,7 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
         tools.set("finish", "Report results");
       }
       let action: Action;
-      if (replay) {
+      if (replay || !run.decide) {
         action = unseen[0] ? { tool: "read", target: unseen[0] } : { tool: "finish" };
       } else {
         try {

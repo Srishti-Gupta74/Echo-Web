@@ -314,3 +314,46 @@ test("an interrupted planner leaves a confirmed partial report and stops publish
   await expect(page.getByText("Checked fields agree")).toHaveCount(0);
   expect(reads).toEqual(["https://events.example/page"]);
 });
+
+test("manual recovery after a failed model request uses only the selected data", async ({
+  page,
+}) => {
+  let model = 0;
+  const urls: string[] = [];
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) => {
+    model++;
+    return route.fulfill({ status: 503, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.route("http://127.0.0.1:5176/read", (route) => {
+    urls.push(route.request().postDataJSON().url);
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { rows: [{ title: "Tour", location: "Museum", evidence: "Site" }], skipped: 0 },
+    });
+  });
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page.getByLabel("Schedule with headers").fill("title,location\nTour,Park");
+  await click("+ Add publication");
+  const links = page.getByLabel("Public HTTPS URL");
+  await links.nth(0).fill("https://events.example/tour");
+  await links.nth(1).fill("https://events.example/feed");
+  await click("Model settings");
+  await click("Use second local model");
+  await page.getByLabel("Investigation goal").fill("Compare locations");
+  await click("Investigate →");
+  await expect(page.getByRole("alert")).toContainText("Model unavailable");
+  await click("Check without a model");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await dialog.getByLabel(/Website 1/).check();
+  await expect(dialog.getByText("Allow this plan")).toBeDisabled();
+  await dialog.getByLabel("location").check();
+  expect(urls).toEqual([]);
+  await click("Allow this plan");
+  await expect(page.getByText("1 field conflict")).toBeVisible();
+  await expect(page.getByLabel("Follow up or start")).toHaveValue("Compare locations");
+  expect(urls).toEqual(["https://events.example/tour"]);
+  expect(model).toBe(1);
+});

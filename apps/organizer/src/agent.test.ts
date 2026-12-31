@@ -1,12 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { investigateSources, type Run } from "./agent";
+import { type Decide, investigateSources, type Run } from "./agent";
 import type { Action } from "./planner";
 import { CheckError } from "./transport";
 
 function trial(actions: Action[]) {
   const data = { rows: [{ title: "Studio", location: "A", evidence: "Row 2" }], skipped: 0 };
   const read = vi.fn(async () => data);
-  const decide = vi.fn<Run["decide"]>(async () => actions.shift() ?? { tool: "finish" });
+  const decide = vi.fn<Decide>(async () => actions.shift() ?? { tool: "finish" });
   const run: Run = {
     goal: "Compare locations",
     reference: { label: "Reference", address: "", read },
@@ -171,4 +171,24 @@ it("cannot salvage unconfirmed evidence or continue a cancelled check", async ()
     );
     expect(reference).toHaveBeenCalledTimes(cancel ? 1 : 2);
   }
+});
+
+it("requires an explicit manual scope and never retries on its own", async () => {
+  const { run, read, decide } = trial([]);
+  const failed = vi.fn().mockRejectedValue(Error());
+  run.sources[1]!.read = failed;
+  run.decide = null;
+  const permit = vi.fn<Run["permit"]>(async () => null);
+  await expect(investigateSources({ ...run, permit })).rejects.toThrow("declined");
+  expect(permit.mock.calls[0]?.[0]).toEqual({ targets: [], fields: [] });
+  await expect(investigateSources(run)).rejects.toThrow("Invalid fields");
+  expect(read).not.toHaveBeenCalled();
+  run.permit = async () => ({ targets: ["Calendar"], fields: ["location"] });
+  const report = await investigateSources(run);
+  expect(report.results).toMatchObject([
+    { label: "Calendar", failure: "Unavailable or unsupported data" },
+  ]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(decide).not.toHaveBeenCalled();
 });
