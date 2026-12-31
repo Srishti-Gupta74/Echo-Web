@@ -1,14 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { type Editable, edit, editable } from "./calendarEdits";
+import { type Edit, type Editable, edit, editable, maxReviewEvents } from "./calendarEdits";
 import { correction } from "./connections";
 import css from "./Investigations.module.css";
 import styles from "./Workspace.module.css";
 
-const preview = z.object({
-  operation: z.uuidv4(),
-  expires: z.number(),
-  url: z.url().refine((value) => new URL(value).origin === "https://accounts.google.com"),
+const eventPlan = z.object({
   title: z.string(),
   start: z.string(),
   end: z.string(),
@@ -16,6 +13,12 @@ const preview = z.object({
   uid: z.string(),
   row: z.string(),
   event: z.string(),
+});
+const preview = z.object({
+  operation: z.uuidv4(),
+  expires: z.number(),
+  url: z.url().refine((value) => new URL(value).origin === "https://accounts.google.com"),
+  events: z.array(eventPlan).min(1).max(maxReviewEvents),
   calendar: z.string(),
   sheet: z.string(),
   range: z.string(),
@@ -29,11 +32,14 @@ const messages = {
   unknown: "Verification incomplete. Check again before considering another edit.",
   stale: "Google rejected the edit because the event changed. Run a new comparison.",
   blocked:
-    "Echo stopped before writing. The evidence changed, expired or could not be confirmed. Run a new comparison.",
+    "No edit sent for this event. The checks failed or the batch stopped early. Run a new comparison.",
+  limited: "Google rate-limited this edit. Wait before running a new comparison.",
   denied: "Google refused the update. Check the calendar owner and edit permission.",
 };
 const outcome = z.object({
+  event: z.string(),
   status: z.enum([
+    "limited",
     "verified",
     "observed",
     "different",
@@ -48,17 +54,28 @@ const outcome = z.object({
 });
 type Preview = z.infer<typeof preview>;
 const details = preview.omit({ url: true, expires: true });
-export type Receipt = z.infer<typeof details> & z.infer<typeof outcome>;
+type Outcome = z.infer<typeof outcome>;
+export type Receipt = z.infer<typeof details> & { results: Outcome[] };
 async function submit(
   action: "approve" | "verify",
   source: z.infer<typeof details>,
 ): Promise<Receipt> {
   const preview = details.parse(source);
   try {
-    const result = outcome.parse(await correction({ action, operation: preview.operation }));
-    return { ...preview, ...result };
+    const { results } = z
+      .object({ results: z.array(outcome).max(maxReviewEvents) })
+      .parse(await correction({ action, operation: preview.operation }));
+    if (
+      results.length !== preview.events.length ||
+      results.some((r, i) => preview.events[i]?.event !== r.event)
+    )
+      throw Error();
+    return { ...preview, results };
   } catch {
-    return { ...preview, status: "unknown" };
+    return {
+      ...preview,
+      results: preview.events.map(({ event }) => ({ event, status: "unknown" })),
+    };
   }
 }
 const labels = { title: "Title", start: "Start", end: "End", location: "Location" };
@@ -83,8 +100,8 @@ function Changes({
   changes,
   observations,
 }: {
-  changes: Preview["changes"];
-  observations?: Receipt["observations"];
+  changes: z.infer<typeof eventPlan>["changes"];
+  observations?: Outcome["observations"];
 }) {
   return (
     <div className={observations ? undefined : css.draft}>
@@ -127,32 +144,54 @@ export function CorrectionReceipt({
   update: (value: Receipt) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const { status, title, changes, operation, calendar, observations, at, acknowledged } =
-    receipt;
+  const { events, results, operation, calendar } = receipt;
+  const verified = results.filter((r) => r.status === "verified").length;
+  const summary =
+    events.length === 1
+      ? messages[results[0]?.status ?? "unknown"]
+      : verified + " of " + events.length + " events verified in Google Calendar.";
+  const retry = results.some((r) => ["unknown", "observed", "different"].includes(r.status));
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => heading.current?.focus(), []);
   return (
     <section className={css.block} aria-label="Calendar correction result">
       <h2 ref={heading} tabIndex={-1}>
-        {changes.find((c) => c.name === "title")?.to ?? title} · Calendar review
+        Calendar review · {events.length === 1 ? events[0]?.title : events.length + " events"}
       </h2>
       <p role="status">
-        <strong>{busy ? "Reading Calendar and Sheets again…" : messages[status]}</strong>
+        <strong>{busy ? "Reading Calendar and Sheets again…" : summary}</strong>
       </p>
-      <Changes changes={changes} observations={observations} />
-      {at && <p>Read back · {new Date(at).toISOString()}</p>}
-      {acknowledged !== undefined && (
-        <p>
-          {acknowledged
-            ? "Google acknowledged the update."
-            : "No successful update response was received."}
-        </p>
-      )}
+      {events.map(({ event, row, title, changes }, index) => {
+        const result = results[index];
+        if (!result) return null;
+        const { status, at, acknowledged, observations } = result;
+        return (
+          <div className={css.item} key={event}>
+            <h3>
+              {row} · {title}
+            </h3>
+            {events.length > 1 && (
+              <p>
+                <strong>{messages[status]}</strong>
+              </p>
+            )}
+            <Changes changes={changes} observations={observations} />
+            {at && <p>Read back · {new Date(at).toISOString()}</p>}
+            {acknowledged !== undefined && (
+              <p>
+                {acknowledged
+                  ? "Google acknowledged the update."
+                  : "No successful update response was received."}
+              </p>
+            )}
+          </div>
+        );
+      })}
       <p>Calendar · {calendar}</p>
       <p>
         Operation · <code>{operation}</code>
       </p>
-      {["unknown", "observed", "different"].includes(status) && (
+      {retry && (
         <button
           type="button"
           disabled={busy}
@@ -172,16 +211,17 @@ export function CorrectionReceipt({
 export function CalendarCorrection({
   sheet,
   calendar,
-  index,
-  fields,
+  choices,
   finish,
 }: {
   sheet: string;
   calendar: string;
-  index: number;
-  fields: Editable[];
+  choices: { index: number; edits: Edit[]; uid: string; title: string; row: string }[];
   finish: (receipt: Receipt) => void;
 }) {
+  const multiple = choices.length > 1;
+  const [selected, select] = useState<number[]>([]);
+  const selections = choices.filter((c) => !multiple || selected.includes(c.index));
   const [plan, setPlan] = useState<Preview>();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -208,9 +248,29 @@ export function CalendarCorrection({
     setExpired(false);
     setNotice("");
     try {
-      setPlan(
-        preview.parse(await correction({ action: "review", sheet, calendar, index, fields })),
+      const rows = selections.map(({ index, edits }) => ({
+        index,
+        fields: edits.map((e) => e.name),
+      }));
+      const review = preview.parse(
+        await correction({ action: "review", sheet, calendar, selections: rows }),
       );
+      if (
+        review.events.length !== selections.length ||
+        review.events.some(({ uid, row, changes }, i) => {
+          const choice = selections[i];
+          return (
+            !choice ||
+            choice.uid !== uid ||
+            choice.row !== row ||
+            JSON.stringify(choice.edits) !== JSON.stringify(changes)
+          );
+        })
+      ) {
+        await correction({ action: "cancel", operation: review.operation });
+        throw Error();
+      }
+      setPlan(review);
     } catch {
       setNotice(
         "Review unavailable. Check your Google connections and run a fresh comparison.",
@@ -226,9 +286,54 @@ export function CalendarCorrection({
     void correction({ action: "cancel", operation: plan.operation }).catch(() => {});
   }
   return (
-    <div className={css.actions}>
-      <button type="button" disabled={busy || !!plan} onClick={review}>
-        Review Calendar correction
+    <div>
+      {multiple && (
+        <fieldset className={css.options} disabled={busy || !!plan}>
+          <legend>Choose Calendar events to correct</legend>
+          <p>Select up to {maxReviewEvents} eligible events for one approval.</p>
+          <div className={css.actions}>
+            {choices.length <= maxReviewEvents && (
+              <button type="button" onClick={() => select(choices.map((c) => c.index))}>
+                Select all eligible events
+              </button>
+            )}
+            <button type="button" disabled={!selected.length} onClick={() => select([])}>
+              Clear selection
+            </button>
+          </div>
+          {choices.map(({ index, row, title, edits }) => (
+            <label key={index}>
+              <input
+                type="checkbox"
+                checked={selected.includes(index)}
+                disabled={selected.length >= maxReviewEvents && !selected.includes(index)}
+                onChange={(e) =>
+                  select(
+                    e.target.checked
+                      ? [...selected, index]
+                      : selected.filter((n) => n !== index),
+                  )
+                }
+              />
+              <span>
+                <b>
+                  {row} · {title}
+                </b>{" "}
+                · {edits.map((edit) => edit.name).join(", ")}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <button
+        type="button"
+        className={styles.primary}
+        disabled={busy || !!plan || !selections.length}
+        onClick={review}
+      >
+        {multiple
+          ? "Review selected events (" + selections.length + ")"
+          : "Review Calendar correction"}
       </button>
       {!plan && notice && <p role="alert">{notice}</p>}
       {plan && (
@@ -240,36 +345,52 @@ export function CalendarCorrection({
             cancel();
           }}
         >
-          <h2 id={"edit-" + plan.operation}>Update this Calendar event?</h2>
-          <p>
-            <b>{plan.title}</b>
-            <br />
-            {plan.start} – {plan.end}
-          </p>
-          <Changes changes={plan.changes} />
+          <h2 id={"edit-" + plan.operation}>
+            {plan.events.length === 1
+              ? "Update this Calendar event?"
+              : "Update " + plan.events.length + " Calendar events?"}
+          </h2>
           <p>
             Calendar · {plan.calendar}
             <br />
-            Event · {plan.event}
-            <br />
-            UID · {plan.uid}
+            Sheet · {plan.sheet} · {plan.range}
           </p>
+          {plan.events.length > 1 && (
+            <p>
+              Google saves each event separately. Some edits can succeed even if others fail.
+              Successful edits stay in place.
+            </p>
+          )}
+          {plan.events.map((item) => (
+            <div className={css.item} key={item.event}>
+              <h3>
+                {item.row} · {item.title}
+              </h3>
+              <p>
+                {item.start} – {item.end}
+              </p>
+              <Changes changes={item.changes} />
+              <details>
+                <summary>Event identifiers</summary>
+                <p>
+                  Event · {item.event}
+                  <br />
+                  UID · {item.uid}
+                </p>
+              </details>
+            </div>
+          ))}
           <p>
-            Sheet · {plan.sheet}
-            <br />
-            {plan.range} · {plan.row}
-          </p>
-          <p>
-            Echo will recheck both sources, apply the changes above and save a private operation
-            ID on the event, then read Calendar and Sheets again.
+            Echo rechecks the selected events, sends only the reviewed changes with a private
+            operation ID and verifies each update against Sheets.
           </p>
           <p>
             Operation · <code>{plan.operation}</code>
           </p>
           <p>
             Google grants permission to view, create, edit and delete events on calendars you
-            own. Echo uses the edit token once for this correction. Sign in with the calendar
-            owner account.
+            own. Echo uses the edit token only for this review. Sign in with the calendar owner
+            account.
           </p>
           {sending ? (
             <p role="status">Checking, updating and verifying… Keep this tab open.</p>
@@ -305,9 +426,12 @@ export function CalendarCorrection({
                     finish(await submit("approve", plan));
                   }}
                 >
-                  {plan.changes.length === 1 && plan.changes[0]?.name === "location"
-                    ? "Approve and update location"
-                    : "Approve and update event"}
+                  {plan.events.length > 1
+                    ? "Approve and update " + plan.events.length + " events"
+                    : plan.events[0]?.changes.length === 1 &&
+                        plan.events[0]?.changes[0]?.name === "location"
+                      ? "Approve and update location"
+                      : "Approve and update event"}
                 </button>
               ) : (
                 <button

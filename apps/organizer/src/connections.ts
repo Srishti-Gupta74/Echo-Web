@@ -52,7 +52,7 @@ async function connect(path: string, body: object, signal: AbortSignal, timeout 
   return (await res.json()) as unknown;
 }
 export function correction(body: object) {
-  return connect("google", { ...body, session }, new AbortController().signal, 55000);
+  return connect("google", { ...body, session }, new AbortController().signal, 120000);
 }
 export async function account(spec: Spec, action: "status" | "forget" | "connect") {
   const result = await connect(

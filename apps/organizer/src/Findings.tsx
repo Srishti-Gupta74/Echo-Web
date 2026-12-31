@@ -45,6 +45,28 @@ export function Findings({
                 field.result === (report.view === "conflicts" ? "conflict" : "unknown"),
             ),
         );
+        const proof = result.proof;
+        const choices = visible.flatMap((finding) => {
+          const { expected, observed } = finding;
+          if (
+            !observed?.uid ||
+            proof?.kind !== "calendar" ||
+            !proof.eligible.includes(observed.evidence)
+          )
+            return [];
+          const edits = calendarEdits(finding);
+          return edits.length
+            ? [
+                {
+                  index: report.reference.rows.indexOf(expected),
+                  edits,
+                  uid: observed.uid,
+                  title: expected.title,
+                  row: expected.evidence,
+                },
+              ]
+            : [];
+        });
         return (
           <div className={css.block} key={result.label}>
             <h3>
@@ -80,7 +102,6 @@ export function Findings({
                 {!visible.length && <p>No rows in this view.</p>}
                 {visible.map((finding) => {
                   const { observed, expected, fields, reason } = finding;
-                  const edits = calendarEdits(finding);
                   return (
                     <div className={css.item} key={JSON.stringify(expected)}>
                       <strong>{expected.title}</strong>
@@ -105,21 +126,6 @@ export function Findings({
                           <strong>{result}</strong>
                         </div>
                       ))}
-                      {finish &&
-                        !report.interrupted &&
-                        report.reference.proof?.kind === "sheet" &&
-                        result.proof?.kind === "calendar" &&
-                        observed &&
-                        result.proof.eligible.includes(observed.evidence) &&
-                        edits.length > 0 && (
-                          <CalendarCorrection
-                            fields={edits.map((c) => c.name)}
-                            sheet={report.reference.proof.id}
-                            calendar={result.proof.id}
-                            index={report.reference.rows.indexOf(expected)}
-                            finish={finish}
-                          />
-                        )}
                       {report.draft && fields.some((f) => f.result === "conflict") && (
                         <div className={css.draft}>
                           <b>Correction draft · unsent</b>
@@ -136,6 +142,19 @@ export function Findings({
                     </div>
                   );
                 })}
+                {finish &&
+                  !report.interrupted &&
+                  report.reference.proof?.kind === "sheet" &&
+                  proof?.kind === "calendar" &&
+                  choices.length > 0 && (
+                    <CalendarCorrection
+                      key={proof.id + report.view}
+                      choices={choices}
+                      sheet={report.reference.proof.id}
+                      calendar={proof.id}
+                      finish={finish}
+                    />
+                  )}
               </>
             )}
           </div>

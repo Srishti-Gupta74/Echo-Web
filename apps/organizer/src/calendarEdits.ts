@@ -3,6 +3,16 @@ import type { Finding } from "./schedule";
 
 export const editable = z.enum(["title", "start", "end", "location"]);
 export type Editable = z.infer<typeof editable>;
+export const maxReviewEvents = 10;
+export const selection = z.strictObject({
+  index: z.int().min(0).max(99),
+  fields: z
+    .array(editable)
+    .min(1)
+    .max(4)
+    .refine((fields) => new Set(fields).size === fields.length),
+});
+export type Selection = z.infer<typeof selection>;
 export const edit = z.object({ name: editable, from: z.string(), to: z.string() });
 export type Edit = z.infer<typeof edit>;
 

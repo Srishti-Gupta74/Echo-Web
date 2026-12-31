@@ -127,7 +127,11 @@ it("reads a complete window across pages, rejects token loops and clears expired
   });
 });
 
-async function setup(overrides: Record<string, unknown> = {}, rows?: string[][]) {
+async function setup(
+  overrides: Record<string, unknown> = {},
+  rows?: string[][],
+  extraEvents: Record<string, unknown>[] = [],
+) {
   vi.stubEnv("ECHO_GOOGLE_CLIENT", "fixture");
   const session = crypto.randomUUID();
   const signal = new AbortController().signal;
@@ -153,7 +157,11 @@ async function setup(overrides: Record<string, unknown> = {}, rows?: string[][])
       ["title", "location"],
       ["Walk", "West"],
     ],
-    items: [event],
+    items: [event, ...extraEvents.map((extra) => ({ ...event, ...extra }))],
+    replies: new Map<string, number>(),
+    unreadable: new Set<string>(),
+    lost: new Set<string>(),
+    afterWrite: (_id: string) => {},
     status: 200,
     lose: false,
     marker: true,
@@ -178,29 +186,32 @@ async function setup(overrides: Record<string, unknown> = {}, rows?: string[][])
     }
     if (url.pathname.endsWith("/events"))
       return Response.json({ items: state.items, accessRole: state.role });
-    if (
-      url.pathname !==
-      "/calendar/v3/calendars/" + encodeURIComponent(calendar) + "/events/" + event.id
-    )
-      throw Error();
+    const target = state.items.find(
+      (item) =>
+        url.pathname ===
+        "/calendar/v3/calendars/" + encodeURIComponent(calendar) + "/events/" + item.id,
+    );
+    if (!target) throw Error();
     if (init.method === "PATCH") {
       state.writes.push(init);
-      if (headers.get("If-Match") !== event.etag) return new Response(null, { status: 412 });
-      if (state.status !== 200) return new Response(null, { status: state.status });
+      if (headers.get("If-Match") !== target.etag) return new Response(null, { status: 412 });
+      const status = state.replies.get(target.id) ?? state.status;
+      if (status !== 200) return new Response(null, { status });
       const body = JSON.parse(String(init.body));
-      Object.assign(event, {
+      Object.assign(target, {
         ...body,
         etag: '"v2"',
         extendedProperties: state.marker ? body.extendedProperties : undefined,
       });
-      if (state.lose) throw Error();
-      return Response.json({ id: event.id });
+      state.afterWrite(target.id);
+      if (state.lose || state.lost.has(target.id)) throw Error();
+      return Response.json({ id: target.id });
     }
     if (headers.get("Authorization") !== "Bearer readonly") throw Error();
     state.checks++;
-    return state.unavailable
+    return state.unavailable || state.unreadable.has(target.id)
       ? new Response(null, { status: 503 })
-      : Response.json({ ...event, ...state.observed });
+      : Response.json({ ...target, ...state.observed });
   });
   vi.stubGlobal("fetch", send);
   async function signIn(auth: unknown, scope?: string) {
@@ -220,21 +231,31 @@ async function setup(overrides: Record<string, unknown> = {}, rows?: string[][])
     range: "Sessions!A1:B9",
   });
   const published = await run({ action: "read", service: "calendar", id: calendar });
-  async function review(fields = ["location"]) {
+  async function batch(selections: { index: number; fields: string[] }[]) {
     if (!("proof" in sheet) || !("proof" in published)) throw Error();
     const auth = await run({
       action: "review",
-      fields,
-      index: 0,
+      selections,
       sheet: sheet.proof.id,
       calendar: published.proof.id,
     });
-    if (!("operation" in auth)) throw Error();
+    if (!("operation" in auth) || !("events" in auth) || !Array.isArray(auth.events))
+      throw Error();
     const act = (action: string, extra: object = {}) =>
       run({ action, operation: auth.operation, ...extra });
     return { auth, act, enable: () => signIn(auth) };
   }
-  return { review, state, run, signIn, event, published };
+  async function review(fields = ["location"]) {
+    const plan = await batch([{ index: 0, fields }]);
+    const act = async (action: string, extra: object = {}) => {
+      const reply = await plan.act(action, extra);
+      if (!("results" in reply)) return reply;
+      expect(reply.results).toHaveLength(1);
+      return reply.results[0];
+    };
+    return { ...plan, act };
+  }
+  return { review, batch, state, run, signIn, event, published };
 }
 it("only one of two simultaneous tab approvals can commit the same event version", async () => {
   const first = await setup();
@@ -260,17 +281,19 @@ it("keeps a shared calendar readable and blocks an edit after access changes", a
   const shared = await run({ action: "read", service: "calendar", id: "shared" });
   expect(shared).toHaveProperty("rows");
   expect(shared).not.toHaveProperty("proof");
-  expect(await act("approve")).toEqual({ status: "blocked" });
+  expect(await act("approve")).toMatchObject({ status: "blocked" });
   expect(state.writes).toHaveLength(0);
 });
 it("requires a separate grant and explicit approval, then verifies through the reader", async () => {
   const { review, state } = await setup();
   const { act, auth, enable } = await review();
-  expect(auth).toMatchObject({
-    title: "Walk",
-    changes: [{ name: "location", from: "East", to: "West" }],
-    row: "Row 2",
-  });
+  expect(auth.events).toMatchObject([
+    {
+      title: "Walk",
+      changes: [{ name: "location", from: "East", to: "West" }],
+      row: "Row 2",
+    },
+  ]);
   await expect(act("approve")).rejects.toThrow();
   expect(await enable()).toBe(true);
   expect(state.scope).toBe("https://www.googleapis.com/auth/calendar.events.owned");
@@ -322,7 +345,7 @@ it.each(["sheet", "version", "ambiguous", "guest"])(
     if (kind === "version") event.etag = '"v2"';
     if (kind === "ambiguous") state.items.push({ ...event, id: "second", iCalUID: "two" });
     if (kind === "guest") Object.assign(event, { attendees: [{}] });
-    expect(await act("approve")).toEqual({ status: "blocked" });
+    expect(await act("approve")).toMatchObject({ status: "blocked" });
     expect(state.writes).toHaveLength(0);
   },
 );
@@ -370,7 +393,7 @@ it.each([true, false])(
     state.marker = marker;
     state.lose = true;
     state.unavailable = true;
-    expect(await act("approve")).toEqual({ status: "unknown", acknowledged: false });
+    expect(await act("approve")).toMatchObject({ status: "unknown", acknowledged: false });
     state.unavailable = false;
     expect(await act("verify")).toMatchObject({
       status: marker ? "verified" : "observed",
@@ -384,10 +407,10 @@ it("does not infer verification from a successful write response", async () => {
   const { act, enable } = await review();
   await enable();
   state.unavailable = true;
-  expect(await act("approve")).toEqual({ status: "unknown", acknowledged: true });
+  expect(await act("approve")).toMatchObject({ status: "unknown", acknowledged: true });
   state.unavailable = false;
   state.values[1] = ["Walk", "Another place"];
-  expect(await act("verify")).toEqual({ status: "unknown", acknowledged: true });
+  expect(await act("verify")).toMatchObject({ status: "unknown", acknowledged: true });
   expect(state.writes).toHaveLength(1);
 });
 
@@ -402,15 +425,17 @@ const schedule = [
 it("patches a UID-bound rename, interval and location together and verifies equivalent offsets", async () => {
   const { review, state } = await setup(timed, schedule);
   const { auth, act, enable } = await review(["location", "start", "end", "title"]);
-  expect(auth).toMatchObject({
-    uid: "one",
-    changes: [
-      { name: "title", from: "Walk", to: "Hike" },
-      { name: "start", from: "2029-02-01T04:30:00.000Z", to: "2029-02-03T06:00:00.000Z" },
-      { name: "end", from: "2029-02-01T05:30:00.000Z", to: "2029-02-03T07:30:00.000Z" },
-      { name: "location", from: "East", to: "Lake" },
-    ],
-  });
+  expect(auth.events).toMatchObject([
+    {
+      uid: "one",
+      changes: [
+        { name: "title", from: "Walk", to: "Hike" },
+        { name: "start", from: "2029-02-01T04:30:00.000Z", to: "2029-02-03T06:00:00.000Z" },
+        { name: "end", from: "2029-02-01T05:30:00.000Z", to: "2029-02-03T07:30:00.000Z" },
+        { name: "location", from: "East", to: "Lake" },
+      ],
+    },
+  ]);
   await enable();
   state.observed = { start: { dateTime: "2029-02-03T11:30:00+05:30" } };
   expect(await act("approve")).toMatchObject({ status: "verified" });
@@ -509,4 +534,165 @@ it.each([
   const { review, state } = await setup({}, values);
   await expect(review(fields)).rejects.toThrow();
   expect(state.writes).toHaveLength(0);
+});
+
+const selections = [
+  { index: 0, fields: ["location"] },
+  { index: 1, fields: ["title", "start", "end"] },
+];
+function multiple(id = "event002") {
+  return setup(
+    {},
+    [
+      ["title", "uid", "location", "start", "end"],
+      ["Walk", "one", "West"],
+      ["Night tour", "two", "North", "2029-02-10", "2029-02-12"],
+      ["Talk", "three", "Stage"],
+    ],
+    [
+      { id, summary: "Tour", iCalUID: "two", location: "North", etag: '"b1"' },
+      { id: "event003", summary: "Talk", iCalUID: "three", location: "Lab" },
+    ],
+  );
+}
+it("consumes one approval for the exact selected events and independently verifies each", async () => {
+  const { batch, state } = await multiple();
+  const { auth, act, enable } = await batch(selections);
+  expect(auth.events).toMatchObject([
+    { row: "Row 2", event: "event001" },
+    { row: "Row 3", event: "event002" },
+  ]);
+  expect(await enable()).toBe(true);
+  expect(state.writes).toHaveLength(0);
+  await expect(act("approve", { selections })).rejects.toThrow();
+  const applying = act("approve");
+  await expect(act("approve")).rejects.toThrow();
+  await expect(act("verify")).rejects.toThrow();
+  expect(await applying).toMatchObject({
+    results: [
+      { event: "event001", status: "verified" },
+      { event: "event002", status: "verified" },
+    ],
+  });
+  expect(state.writes).toHaveLength(2);
+  expect(state.writes.map((w) => new Headers(w.headers).get("If-Match"))).toEqual([
+    '"v1"',
+    '"b1"',
+  ]);
+  expect(state.checks).toBe(2);
+  expect(state.items[0]?.location).toBe("West");
+  expect(state.items[1]).toMatchObject({
+    summary: "Night tour",
+    start: { date: "2029-02-10" },
+    end: { date: "2029-02-12" },
+    location: "North",
+  });
+  expect(state.items[2]?.location).toBe("Lab");
+  await expect(act("approve")).rejects.toThrow();
+});
+it("rejects duplicate rows, duplicate event IDs, oversized and malformed batches", async () => {
+  const { batch, state } = await multiple();
+  for (const rows of [
+    [],
+    [...selections, ...selections],
+    Array.from({ length: 11 }, (_, index) => ({ index, fields: ["location"] })),
+    [...selections, { index: 2, fields: ["status"] }],
+  ])
+    await expect(batch(rows)).rejects.toThrow();
+  const duplicate = await multiple("event001");
+  await expect(duplicate.batch(selections)).rejects.toThrow();
+  expect(state.writes).toHaveLength(0);
+});
+it("checks every event at the review limit even if a read in the first group fails", async () => {
+  const extra = Array.from({ length: 9 }, (_, i) => ({
+    id: "extra" + i,
+    iCalUID: "uid" + i,
+    summary: "Talk " + i,
+  }));
+  const rows = [
+    ["title", "location"],
+    ["Walk", "West"],
+    ...extra.map((item) => [item.summary, "Main room"]),
+  ];
+  const { batch, state } = await setup({}, rows, extra);
+  const { act, enable } = await batch(
+    rows.slice(1).map((_, index) => ({ index, fields: ["location"] })),
+  );
+  await enable();
+  state.unreadable.add("extra0");
+  const result = await act("approve");
+  expect(result).toMatchObject({
+    results: state.items.map((item) => ({
+      event: item.id,
+      status: item.id === "extra0" ? "unknown" : "verified",
+    })),
+  });
+  expect(state.writes).toHaveLength(10);
+  expect(state.checks).toBe(10);
+});
+it("does not dispatch another edit after the first reply is lost", async () => {
+  const { batch, state } = await multiple();
+  const { act, enable } = await batch(selections);
+  await enable();
+  state.lost.add("event001");
+  expect(await act("approve")).toMatchObject({
+    results: [{ status: "verified", acknowledged: false }, { status: "blocked" }],
+  });
+  expect(state.writes).toHaveLength(1);
+});
+it("checks the last event before sending even the first edit", async () => {
+  const { batch, state } = await multiple();
+  const { act, enable } = await batch(selections);
+  await enable();
+  Object.assign(state.items[1] ?? {}, { etag: '"new"' });
+  expect(await act("approve")).toMatchObject({
+    results: [{ status: "blocked" }, { status: "blocked" }],
+  });
+  expect(state.writes).toHaveLength(0);
+});
+it("stops subsequent edits if the Sheet changes between writes", async () => {
+  const { batch, state } = await multiple();
+  const { act, enable } = await batch(selections);
+  await enable();
+  state.afterWrite = () => {
+    state.values[2] = ["Another tour", "two", "North", "2029-02-10", "2029-02-12"];
+  };
+  expect(await act("approve")).toMatchObject({
+    results: [{ status: "verified" }, { status: "blocked" }],
+  });
+  expect(state.writes).toHaveLength(1);
+});
+it("isolates failed readbacks and reconciles only by reading after a lost reply", async () => {
+  const { batch, state } = await multiple();
+  const { act, enable } = await batch(selections);
+  await enable();
+  state.unreadable.add("event001");
+  state.lost.add("event002");
+  expect(await act("approve")).toMatchObject({
+    results: [
+      { status: "unknown", acknowledged: true },
+      { status: "verified", acknowledged: false },
+    ],
+  });
+  state.unreadable.clear();
+  expect(await act("verify")).toMatchObject({
+    results: [{ status: "verified" }, { status: "verified" }],
+  });
+  expect(state.writes).toHaveLength(2);
+  expect(state.checks).toBe(4);
+});
+it.each([
+  [412, "stale", "verified"],
+  [403, "denied", "blocked"],
+  [429, "limited", "blocked"],
+] as const)("reports each result after a %i rejection", async (code, first, second) => {
+  const { batch, state } = await multiple();
+  const { act, enable } = await batch(selections);
+  await enable();
+  state.replies.set("event001", code);
+  for (const action of ["approve", "verify"])
+    expect(await act(action)).toMatchObject({
+      results: [{ status: first }, { status: second }],
+    });
+  expect(state.writes).toHaveLength(code === 412 ? 2 : 1);
 });

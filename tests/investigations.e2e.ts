@@ -396,35 +396,46 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
     }
     if (req.action === "review") {
       expect(req.calendar).toBe(calendar);
-      expect(req.fields).toEqual(["location"]);
-      expect(req.index).toBe(0);
+      expect(req.selections).toEqual([{ index: 0, fields: ["location"] }]);
       operation = crypto.randomUUID();
       return respond({
         operation,
         expires: Date.now() + 180000,
         url: "https://accounts.google.com/",
-        title: "North walk",
-        event: "event001",
         calendar: calendarId,
         sheet,
         range: "Sessions!A1:B3",
-        row: "Row 2",
-        uid: "walk-id",
-        changes: [{ name: "location", from: "Park", to: "Lake" }],
-        start: "2029-01-01",
-        end: "2029-01-02",
+        events: [
+          {
+            title: "North walk",
+            event: "event001",
+            row: "Row 2",
+            uid: "walk-id",
+            changes: [{ name: "location", from: "Park", to: "Lake" }],
+            start: "2029-01-01",
+            end: "2029-01-02",
+          },
+        ],
       });
     }
     expect(req.operation).toBe(operation);
     if (req.action === "ready") return respond({ ready: true });
     if (req.action === "cancel") return respond({ cancelled: true });
-    if (req.action === "approve") return respond({ status: "unknown", acknowledged: true });
+    if (req.action === "approve")
+      return respond({
+        results: [{ event: "event001", status: "unknown", acknowledged: true }],
+      });
     expect(req.action).toBe("verify");
     return respond({
-      status: "verified",
-      acknowledged: true,
-      at: Date.now(),
-      observations: [{ name: "location", value: "Lake" }],
+      results: [
+        {
+          event: "event001",
+          status: "verified",
+          acknowledged: true,
+          at: Date.now(),
+          observations: [{ name: "location", value: "Lake" }],
+        },
+      ],
     });
   });
   await page.goto("/#investigate");
@@ -499,21 +510,25 @@ test("shows the matching UID and reviews a rename and schedule without changing 
       });
     }
     if (req.action === "review") {
-      expect(req.fields).toEqual(["title", "start", "end"]);
+      expect(req.selections).toEqual([{ index: 0, fields: ["title", "start", "end"] }]);
       return respond({
         operation,
-        uid,
         expires: Date.now() + 180000,
         url: "https://accounts.google.com/",
-        title: "North walk",
-        event: "event001",
         calendar: "team",
         sheet: "schedule",
         range: "A1:F101",
-        row: "Row 2",
-        changes,
-        start: changes[1]?.from,
-        end: changes[2]?.from,
+        events: [
+          {
+            uid,
+            title: "North walk",
+            event: "event001",
+            row: "Row 2",
+            changes,
+            start: changes[1]?.from,
+            end: changes[2]?.from,
+          },
+        ],
       });
     }
     expect(req.operation).toBe(operation);
@@ -521,10 +536,15 @@ test("shows the matching UID and reviews a rename and schedule without changing 
     expect(req.action).toBe("approve");
     expect(Object.keys(req).sort()).toEqual(["action", "operation", "session"]);
     return respond({
-      status: "verified",
-      acknowledged: true,
-      at: Date.now(),
-      observations: changes.map((c) => ({ name: c.name, value: c.to })),
+      results: [
+        {
+          event: "event001",
+          status: "verified",
+          acknowledged: true,
+          at: Date.now(),
+          observations: changes.map((c) => ({ name: c.name, value: c.to })),
+        },
+      ],
     });
   });
   await page.goto("/#investigate");
@@ -554,4 +574,118 @@ test("shows the matching UID and reviews a rename and schedule without changing 
   await expect(page.getByRole("status")).toContainText("Verified in Google Calendar");
   await expect(page.getByText("Match", { exact: true })).toHaveCount(3);
   expect(actions.filter((a) => a === "approve")).toHaveLength(1);
+});
+
+test("reviews selected events together and recovers an incomplete batch without a second approval", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  let operation = crypto.randomUUID();
+  const events = ["Walk", "Tour", "Lunch", "Talk"].map((title, i) => ({
+    title,
+    event: "id" + i,
+    uid: "uid" + i,
+    row: "Row " + (i + 2),
+    start: "2029-02-01",
+    end: "2029-02-02",
+    changes: [{ name: "location", from: "Room " + i, to: "Room " + (i + 10) }],
+  }));
+  await page.route("http://127.0.0.1:5176/google", (route) => {
+    const req = route.request().postDataJSON();
+    const respond = (json: unknown) =>
+      route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json });
+    calls.push(req.action);
+    if (req.action === "read") {
+      const ref = req.service === "sheet";
+      return respond({
+        rows: events.map(({ uid, title, row, changes }, i) => ({
+          uid,
+          title,
+          evidence: ref ? row : "Calendar event " + (i + 1),
+          location: ref ? changes[0]?.to : changes[0]?.from,
+        })),
+        skipped: 0,
+        proof: {
+          id: crypto.randomUUID(),
+          kind: req.service,
+          eligible: ref ? [] : ["Calendar event 1", "Calendar event 2", "Calendar event 3"],
+        },
+      });
+    }
+    if (req.action === "review") {
+      expect(req.selections).toEqual([
+        { index: 0, fields: ["location"] },
+        { index: 2, fields: ["location"] },
+      ]);
+      operation = crypto.randomUUID();
+      return respond({
+        operation,
+        expires: Date.now() + 180000,
+        url: "https://accounts.google.com/",
+        calendar: "team",
+        sheet: "schedule",
+        range: "A1:F101",
+        events: [events[0], events[2]],
+      });
+    }
+    expect(req.operation).toBe(operation);
+    if (req.action === "cancel") return respond({ cancelled: true });
+    if (req.action === "ready") return respond({ ready: true });
+    expect(["approve", "verify"]).toContain(req.action);
+    expect(Object.keys(req).sort()).toEqual(["action", "operation", "session"]);
+    return respond({
+      results: [0, 2].map((i) => ({
+        event: "id" + i,
+        acknowledged: true,
+        ...(i === 2 && req.action === "approve"
+          ? { status: "unknown" }
+          : {
+              status: "verified",
+              at: Date.now(),
+              observations: [{ name: "location", value: "Room " + (i + 10) }],
+            }),
+      })),
+    });
+  });
+  await page.goto("/#investigate");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByRole("combobox", { name: "Reference", exact: true }).selectOption("sheet");
+  await page.getByLabel("Spreadsheet ID or Google Sheets link").fill("schedule");
+  await page
+    .getByRole("combobox", { name: "Publication 1", exact: true })
+    .selectOption("google");
+  await page.getByLabel("Calendar ID", { exact: true }).fill("team");
+  await button("Check without a model").click();
+  await page.getByRole("checkbox", { name: /Calendar 1/ }).check();
+  await page.getByRole("checkbox", { name: "location" }).check();
+  await button("Allow this plan").click();
+  await expect(button("Review selected events (0)")).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /Talk/ })).toHaveCount(0);
+  await button("Select all eligible events").click();
+  await expect(button("Review selected events (3)")).toBeEnabled();
+  await button("Clear selection").click();
+  await page.getByRole("checkbox", { name: /Walk/ }).check();
+  await page.getByRole("checkbox", { name: /Lunch/ }).check();
+  await button("Review selected events (2)").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Update 2 Calendar events?");
+  await expect(dialog).toContainText("Room 0 → Room 10");
+  await expect(dialog).toContainText("Room 2 → Room 12");
+  await expect(dialog).not.toContainText("Tour");
+  await expect(dialog).not.toContainText("Talk");
+  await button("Cancel").click();
+  await expect.poll(() => calls.at(-1)).toBe("cancel");
+  await button("Review selected events (2)").click();
+  await button("Check edit permission").click();
+  expect(calls).not.toContain("approve");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button("Approve and update 2 events").click();
+  await expect(page.getByRole("status")).toContainText("1 of 2 events verified");
+  await expect(page.getByText(/Verification incomplete/)).toBeVisible();
+  await button("Verify again without editing").click();
+  await expect(page.getByRole("status")).toContainText("2 of 2 events verified");
+  expect(calls.filter((a) => a === "approve")).toHaveLength(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
 });

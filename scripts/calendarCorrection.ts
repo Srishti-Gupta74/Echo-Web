@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { calendarEdits, type Editable, editable } from "../apps/organizer/src/calendarEdits.ts";
+import {
+  calendarEdits,
+  type Editable,
+  maxReviewEvents,
+  type Selection,
+  selection,
+} from "../apps/organizer/src/calendarEdits.ts";
 import { compareSchedules, type Entry, entry } from "../apps/organizer/src/schedule.ts";
 
 export type SourceRead = {
@@ -44,19 +50,20 @@ function evidence(source: SourceRead, data: Snapshot) {
 }
 type Evidence = ReturnType<typeof evidence>;
 const receipts = new Map<string, Evidence>();
-const operations = new Map<
-  string,
-  {
-    sheet: Evidence;
-    calendar: Evidence;
-    index: number;
-    fields: Editable[];
-    expires: number;
-    started: boolean;
-    sent: boolean;
-    acknowledged: boolean;
-  }
->();
+type Item = Selection & {
+  target: Change;
+  progress: "blocked" | "sent" | "stale" | "denied" | "limited";
+  acknowledged: boolean;
+};
+type Operation = {
+  sheet: Evidence;
+  calendar: Evidence;
+  items: Item[];
+  expires: number;
+  started: boolean;
+  finished: boolean;
+};
+const operations = new Map<string, Operation>();
 function prune() {
   const now = Date.now();
   for (const [key, snapshot] of receipts) if (snapshot.expires <= now) receipts.delete(key);
@@ -131,12 +138,11 @@ const request = z.union([
     action: z.literal("review"),
     sheet: key,
     calendar: key,
-    fields: z
-      .array(editable)
+    selections: z
+      .array(selection)
       .min(1)
-      .max(4)
-      .refine((fields) => new Set(fields).size === fields.length),
-    index: z.int().min(0).max(99),
+      .max(maxReviewEvents)
+      .refine((rows) => new Set(rows.map((r) => r.index)).size === rows.length),
   }),
   z.strictObject({
     session: key,
@@ -225,7 +231,14 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       operations.size >= 32
     )
       throw Error();
-    const target = change(sheet, calendar, req.index, req.fields);
+    const items: Item[] = req.selections.map(({ index, fields }) => ({
+      index,
+      fields,
+      target: change(sheet, calendar, index, fields),
+      progress: "blocked",
+      acknowledged: false,
+    }));
+    if (new Set(items.map((item) => item.target.id)).size !== items.length) throw Error();
     const operation = randomUUID();
     const expires = Date.now() + 180000;
     const auth = await access.authorize(operation, expires);
@@ -236,24 +249,24 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
     operations.set(operation, {
       sheet,
       calendar,
-      index: req.index,
-      fields: req.fields,
+      items,
       expires,
       started: false,
-      sent: false,
-      acknowledged: false,
+      finished: false,
     });
     return {
       ...auth,
       operation,
       expires,
-      title: target.title,
-      start: target.start,
-      end: target.end,
-      changes: target.changes,
-      uid: target.uid,
-      row: target.row,
-      event: target.id,
+      events: items.map(({ target }) => ({
+        title: target.title,
+        start: target.start,
+        end: target.end,
+        changes: target.changes,
+        uid: target.uid,
+        row: target.row,
+        event: target.id,
+      })),
       sheet: sheet.source.id,
       range: sheet.source.range,
       calendar: calendar.source.id,
@@ -267,37 +280,59 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
     access.forget(operation);
     return { cancelled: true };
   }
-  const { sheet, calendar, index } = op;
-  const target = change(sheet, calendar, index, op.fields);
+
   const current = () =>
     operations.get(operation) === op &&
     !!access.token(session + "/sheet") &&
     !!access.token(session + "/calendar");
-  const writer = access.token(operation);
-  if (action === "ready") return { ready: !!writer && current() && !op.started };
-  const checkSheet = async () => {
-    const fresh = await access.read(sheet.source, signal);
-    if (fresh.skipped || JSON.stringify(fresh.rows) !== JSON.stringify(sheet.rows))
-      throw Error();
-  };
+  if (action === "ready")
+    return { ready: !!access.token(operation) && current() && !op.started };
   if (action === "approve") {
+    const writer = access.token(operation);
     if (!writer || !current() || op.started || op.expires <= Date.now()) throw Error();
     op.started = true;
     access.forget(operation);
     try {
-      const fresh = await access.read(calendar.source, signal);
-      const next = change(sheet, evidence(calendar.source, fresh), index, op.fields);
-      if (JSON.stringify(next) !== JSON.stringify(target)) throw Error();
-      await checkSheet();
-      if (!current() || op.expires <= Date.now()) throw Error();
-      signal.throwIfAborted();
-    } catch {
-      return { status: "blocked" };
+      await applyChanges(op, operation, writer, access, current, signal);
+    } finally {
+      op.finished = true;
     }
-    const url = eventUrl(calendar, target);
-    url.searchParams.set("fields", "id");
+  } else if (action !== "verify" || !op.finished) throw Error();
+  return { results: await verifyChanges(op, operation, access, current, signal) };
+}
+
+async function applyChanges(
+  op: Operation,
+  operation: string,
+  writer: string,
+  access: Access,
+  current: () => boolean,
+  signal: AbortSignal,
+) {
+  const { calendar, sheet, items } = op;
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+  try {
+    const fresh = evidence(calendar.source, await access.read(calendar.source, limit));
+    for (const { index, fields, target } of items) {
+      if (JSON.stringify(change(sheet, fresh, index, fields)) !== JSON.stringify(target))
+        return;
+    }
+  } catch {
+    return;
+  }
+  for (const item of items) {
+    if (limit.aborted || !current() || op.expires <= Date.now()) break;
     try {
-      op.sent = true;
+      const fresh = await access.read(sheet.source, limit);
+      if (fresh.skipped || JSON.stringify(fresh.rows) !== JSON.stringify(sheet.rows)) break;
+    } catch {
+      break;
+    }
+    if (limit.aborted || !current() || op.expires <= Date.now()) break;
+    const url = eventUrl(calendar, item.target);
+    url.searchParams.set("fields", "id");
+    item.progress = "sent";
+    try {
       const res = await fetch(url, {
         method: "PATCH",
         redirect: "error",
@@ -305,38 +340,80 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
         headers: {
           Authorization: "Bearer " + writer,
           "Content-Type": "application/json",
-          "If-Match": target.etag,
+          "If-Match": item.target.etag,
         },
-        body: JSON.stringify(patch(target, operation)),
+        body: JSON.stringify(patch(item.target, operation)),
       });
-      op.acknowledged = res.ok;
+      item.acknowledged = res.ok;
+      if (res.status === 412) item.progress = "stale";
+      if ([400, 401, 403, 404].includes(res.status)) item.progress = "denied";
+      if (res.status === 429) item.progress = "limited";
       await res.body?.cancel();
-      if (res.status === 412) return { status: "stale" };
-      if ([400, 401, 403, 404].includes(res.status)) return { status: "denied" };
+      if ([401, 403, 429].includes(res.status) || res.status >= 500) break;
     } catch {
-      // A lost reply may hide a committed edit. Only independent reads can reconcile it.
+      // The last write might have committed. Stop dispatching and reconcile by reading.
+      break;
     }
-  } else if (action !== "verify" || !op.sent) throw Error();
-  const reader = access.token(session + "/calendar");
-  try {
-    if (!reader || !current()) throw Error();
-    const [event] = await Promise.all([
-      readBack(calendar, target, reader, AbortSignal.any([signal, AbortSignal.timeout(12000)])),
-      checkSheet(),
-    ]);
-    if (!current()) throw Error();
-    const matches = target.changes.every((c) => event.observed[c.name] === c.to);
-    const attributed = event.marker === operation;
+  }
+}
+
+async function verifyChanges(
+  op: Operation,
+  operation: string,
+  access: Access,
+  current: () => boolean,
+  signal: AbortSignal,
+) {
+  const { sheet, calendar, items } = op;
+  const reader = access.token(calendar.source.session + "/calendar");
+  const readings = new Map<string, Awaited<ReturnType<typeof readBack>> & { at: number }>();
+  const sent = items.filter((item) => item.progress === "sent");
+  if (reader && current()) {
+    for (let i = 0; i < sent.length; i += 3) {
+      if (signal.aborted || !current()) break;
+      await Promise.all(
+        sent.slice(i, i + 3).map(async ({ target }) => {
+          try {
+            const result = await readBack(
+              calendar,
+              target,
+              reader,
+              AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+            );
+            readings.set(target.id, { ...result, at: Date.now() });
+          } catch {
+            // A failed read leaves only this event unresolved.
+          }
+        }),
+      );
+    }
+  }
+  const fresh =
+    sent.length && current() && !signal.aborted
+      ? await access.read(sheet.source, signal).catch(() => undefined)
+      : undefined;
+  return items.map(({ target, index, progress, acknowledged }) => {
+    const event = target.id;
+    if (progress !== "sent") return { event, status: progress };
+    const reading = readings.get(event);
+    if (
+      !reading ||
+      !current() ||
+      !fresh ||
+      fresh.skipped ||
+      JSON.stringify(fresh.rows[index]) !== JSON.stringify(sheet.rows[index])
+    )
+      return { event, status: "unknown", acknowledged };
+    const matches = target.changes.every((c) => reading.observed[c.name] === c.to);
     return {
-      status: matches ? (attributed ? "verified" : "observed") : "different",
-      acknowledged: op.acknowledged,
-      at: Date.now(),
+      event,
+      status: matches ? (reading.marker === operation ? "verified" : "observed") : "different",
+      acknowledged,
+      at: reading.at,
       observations: target.changes.map(({ name }) => ({
         name,
-        value: event.observed[name] ?? null,
+        value: reading.observed[name] ?? null,
       })),
     };
-  } catch {
-    return { status: "unknown", acknowledged: op.acknowledged };
-  }
+  });
 }
