@@ -1,9 +1,19 @@
 import { z } from "zod";
 import { partners } from "../../partners";
 import { completion } from "./model";
-import { fieldPrompt, fieldSchema, requestedFields } from "./planningFields";
+import {
+  conceptSchema,
+  fieldPrompt,
+  fieldSchema,
+  fieldSet,
+  individualSchema,
+  interpretedFields,
+  repairPrompt,
+  requestedFields,
+  withGlossary,
+} from "./planningFields";
 import { onDevice, type Provider } from "./provider";
-import type { Field } from "./schedule";
+import { type Field, fieldNames } from "./schedule";
 import { streamedCompletion } from "./stream";
 import { CheckError, readJson, readText } from "./transport";
 
@@ -192,12 +202,17 @@ export async function choose(
   });
 }
 
-export async function chooseFields(provider: Provider, goal: string, signal: AbortSignal) {
+export async function chooseFields(
+  provider: Provider,
+  goal: string,
+  signal: AbortSignal,
+  onRetry?: () => void,
+) {
   if (!onDevice(provider)) throw new CheckError("Field checks require a local model.");
-  const options = {
+  const options = (prompt: string, content: string, schema: object) => ({
     messages: [
-      { role: "system", content: fieldPrompt },
-      { role: "user", content: goal + " ->" },
+      { role: "system", content: prompt },
+      { role: "user", content: content + " ->" },
     ],
     response_format: {
       type: "json_schema",
@@ -206,19 +221,26 @@ export async function chooseFields(provider: Provider, goal: string, signal: Abo
         strict: true,
         schema: {
           type: "object",
-          properties: { fields: fieldSchema },
+          properties: { fields: schema },
           required: ["fields"],
           additionalProperties: false,
         },
       },
     },
-  };
-  return request(
+  });
+  const fields = await request(
     provider,
-    options,
+    options(fieldPrompt, withGlossary(goal), conceptSchema),
     signal,
-    (input) => z.strictObject({ fields: requestedFields }).parse(input).fields,
+    (input) => z.strictObject({ fields: interpretedFields }).parse(input).fields,
   );
+  if (fields) return fields;
+  signal.throwIfAborted();
+  onRetry?.();
+  return request(provider, options(repairPrompt, goal, individualSchema), signal, (input) => {
+    const { fields } = z.strictObject({ fields: fieldSet }).parse(input);
+    return fieldNames.filter((name) => fields.includes(name));
+  });
 }
 
 const formatPrompt = `Identify the publication format requested. Ignore venue names and the number of publishers. Exclude formats the user says to skip.

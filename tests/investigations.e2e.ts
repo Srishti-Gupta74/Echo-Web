@@ -188,7 +188,7 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
 test("corrects the model scope before any contact", async ({ page }) => {
   const actions = [
     { tool: "investigate", target: "all", fields: ["all"] },
-    { fields: ["all"] },
+    { fields: ["everything"] },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
   ];
@@ -239,7 +239,7 @@ test("rechecks only the publications and fields implicated by prior evidence", a
 }) => {
   const actions = [
     { tool: "investigate", target: "all", fields: ["all"] },
-    { fields: ["all"] },
+    { fields: ["everything"] },
     { tool: "read", target: "CSV feed 1" },
     { tool: "read", target: "Sheet 2" },
     { tool: "finish" },
@@ -281,6 +281,10 @@ test("rechecks only the publications and fields implicated by prior evidence", a
   await click("Use second local model");
   await page.getByLabel("Investigation goal").fill("Check everything");
   await click("Investigate →");
+  const proposal = page.getByRole("dialog");
+  for (const name of ["title", "start", "end", "location", "status"])
+    await expect(proposal.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  expect(reads).toEqual([]);
   await click("Allow this plan");
   await expect(page.getByText("1 field conflict")).toBeVisible();
   const follow = page.getByLabel("Follow up or start");

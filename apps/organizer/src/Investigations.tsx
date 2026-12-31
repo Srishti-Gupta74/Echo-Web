@@ -45,7 +45,7 @@ function Consent({ request }: { request: Permission }) {
       )}
       {request.alternative && (
         <p role="status" className={css.draft}>
-          The two model calls suggested different scopes. The first suggested{" "}
+          The planner and field check suggested different scopes. The first suggested{" "}
           <b>{request.alternative.join(", ")}</b>. The independent field check suggested{" "}
           <b>{request.plan.fields.join(", ")}</b>. Review the checkboxes below.
         </p>

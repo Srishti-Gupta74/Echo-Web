@@ -1,6 +1,6 @@
 import { executionBudget } from "./budget";
 import { type Action, choose, chooseFields, type Step, type Tools } from "./planner";
-import { fieldInstructions, fieldSet } from "./planningFields";
+import { fieldInstructions, fieldSet, withGlossary } from "./planningFields";
 import { onDevice, type Provider } from "./provider";
 import { compareSchedules, type Entry, type Field, type Finding } from "./schedule";
 import { CheckError } from "./transport";
@@ -38,18 +38,41 @@ export type Decide = (
   tools: Tools,
   signal: AbortSignal,
 ) => Promise<Action>;
+
+const publications: Record<string, string> = {
+  Website: "web, site, page, HTML",
+  Calendar: "ICS, invitation, download",
+  Sheet: "spreadsheet, workbook",
+};
+function publicationGoal(goal: string, tools: Tools) {
+  const spec = tools.get("investigate");
+  if (!spec || typeof spec === "string") return goal;
+  const labels = spec.targets.filter((label) => label !== "all");
+  if (labels.length < 2) return goal;
+  const entries = Object.fromEntries(
+    labels.map((label) => {
+      const kind = label.replace(/ \d+$/, "");
+      return [label, [kind, publications[kind]].filter(Boolean).join(", ")];
+    }),
+  );
+  return withGlossary(goal, entries, "Publication mentioned");
+}
+
 export const modelDecider =
   (
     provider: Provider,
     report?: (line: string, alternative?: readonly Field[]) => void,
   ): Decide =>
   async (goal, context, steps, tools, signal) => {
-    const first = await choose(provider, goal, "", steps, tools, signal, undefined, context);
+    const request = onDevice(provider) && !steps.length ? publicationGoal(goal, tools) : goal;
+    const first = await choose(provider, request, "", steps, tools, signal, undefined, context);
     if (!onDevice(provider) || steps.length || first.tool !== "investigate" || !first.fields)
       return first;
     signal.throwIfAborted();
     report?.("Checking the requested fields separately");
-    const fields = await chooseFields(provider, goal, signal);
+    const fields = await chooseFields(provider, goal, signal, () =>
+      report?.("Conflicting scope · asking for individual fields"),
+    );
     if (first.fields.join() !== fields.join())
       report?.(
         "Field selections differed · " +

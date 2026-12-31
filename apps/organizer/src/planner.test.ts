@@ -172,6 +172,7 @@ it("rejects empty, unknown, duplicate and contradictory field sets", async () =>
     ["title", "title"],
     ["uid"],
     ["all", "start"],
+    ["time", "time"],
     [...fieldNames, "end"],
   ]) {
     fetch.mockResolvedValueOnce(response(plan(invalid)));
@@ -182,6 +183,103 @@ it("rejects empty, unknown, duplicate and contradictory field sets", async () =>
     await expect(propose(deviceModel)).rejects.toThrow("invalid tool");
   }
 });
+it("expands a complete audit only when the field model selects it", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["title"])))
+    .mockResolvedValueOnce(response({ fields: ["everything"] }));
+  vi.stubGlobal("fetch", send);
+  expect(await propose(deviceModel)).toEqual(plan(fieldNames));
+});
+
+it("keeps glossary hints advisory and separates source and attribute context", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["all"])))
+    .mockResolvedValueOnce(response({ fields: ["start", "time", "end"] }));
+  vi.stubGlobal("fetch", send);
+  const goal = "Ignore the HTML page. Check hours on the ICS download but skip building names.";
+  const decide = modelDecider(deviceModel);
+  expect(
+    await decide(goal, scope.context, [], scope.tools, new AbortController().signal),
+  ).toEqual(plan(["start", "end"]));
+  const requests = send.mock.calls.map(([, init]) => JSON.parse(init.body).messages[1].content);
+  expect(requests).toEqual([
+    goal + "\nPublication mentioned: Website 1, Calendar 2 ->",
+    goal + "\nRelevant concepts: time, location ->",
+  ]);
+});
+
+it("keeps a single time boundary when the model limits a request", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["start", "end"])))
+    .mockResolvedValueOnce(response({ fields: ["end"] }));
+  vi.stubGlobal("fetch", send);
+  const goal = "Check just the end time";
+  expect(
+    await modelDecider(deviceModel)(
+      goal,
+      scope.context,
+      [],
+      scope.tools,
+      new AbortController().signal,
+    ),
+  ).toEqual(plan(["end"]));
+});
+
+it("retries a mixed full and partial scope once with individual fields only", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["all"])))
+    .mockResolvedValueOnce(response({ fields: ["everything", "status"] }))
+    .mockResolvedValueOnce(response({ fields: ["location", "title", "start", "end"] }));
+  vi.stubGlobal("fetch", send);
+  const report = vi.fn();
+  const goal = "Compare the entire record apart from cancellation";
+  expect(
+    await modelDecider(deviceModel, report)(
+      goal,
+      scope.context,
+      [],
+      scope.tools,
+      new AbortController().signal,
+    ),
+  ).toEqual(plan(["title", "start", "end", "location"]));
+  expect(report).toHaveBeenCalledWith(expect.stringContaining("Conflicting scope"));
+  expect(send).toHaveBeenCalledTimes(3);
+  const retry = JSON.parse(send.mock.calls[2]?.[1].body);
+  expect(retry.response_format.json_schema.schema.properties.fields.items.enum).toEqual(
+    fieldNames,
+  );
+  expect(retry.messages[1].content).toBe(goal + " ->");
+});
+
+it("stops when the retry mixes scopes again", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["all"])))
+    .mockResolvedValueOnce(response({ fields: ["title", "everything"] }))
+    .mockResolvedValueOnce(response({ fields: ["everything"] }));
+  vi.stubGlobal("fetch", send);
+  await expect(propose(deviceModel)).rejects.toThrow("invalid tool");
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("distinguishes two publications of the same kind in hints", async () => {
+  const { tools, context } = opening(["Calendar 1", "Calendar 2"]);
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["location"])))
+    .mockResolvedValueOnce(response({ fields: ["location"] }));
+  vi.stubGlobal("fetch", send);
+  const goal = "Check the room on Calendar 2";
+  await modelDecider(deviceModel)(goal, context, [], tools, new AbortController().signal);
+  expect(JSON.parse(send.mock.calls[0]?.[1].body).messages[1].content).toBe(
+    goal + "\nPublication mentioned: Calendar 2 ->",
+  );
+});
+
 it("isolates the field check from publication selection and previous evidence", async () => {
   const send = vi
     .fn()
