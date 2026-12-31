@@ -253,3 +253,64 @@ test("rechecks only the publications and fields implicated by prior evidence", a
     /Clay workshop|Annex|Lobby|sample-book|events\.example/,
   );
 });
+
+test("an interrupted planner leaves a confirmed partial report and stops publisher reads", async ({
+  page,
+}) => {
+  const actions = [
+    { tool: "investigate", target: "all", channel: "time_and_location" },
+    { tool: "read", target: "Website 1" },
+  ];
+  const reads: string[] = [];
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) => {
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const action = actions.shift();
+    return route.fulfill(
+      action
+        ? { headers, json: { choices: [{ message: { content: JSON.stringify(action) } }] } }
+        : { headers, status: 503 },
+    );
+  });
+  await page.route("http://127.0.0.1:5176/read", (route) => {
+    reads.push(route.request().postDataJSON().url);
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: {
+        rows: [
+          {
+            title: "Walk",
+            location: "Gate",
+            start: "2028-06-15",
+            end: "2028-06-16",
+            evidence: "Web",
+          },
+        ],
+        skipped: 0,
+      },
+    });
+  });
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page
+    .getByLabel("Schedule with headers")
+    .fill("title,location,start,end\nWalk,Gate,2028-06-15,2028-06-16");
+  await click("+ Add publication");
+  const urls = page.getByLabel("Public HTTPS URL");
+  await urls.nth(0).fill("https://events.example/page");
+  await urls.nth(1).fill("https://events.example/calendar");
+  await click("Model settings");
+  await click("Use second local model");
+  await page.getByLabel("Investigation goal").fill("Check times and locations");
+  await click("Investigate →");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(5);
+  expect(reads).toEqual([]);
+  await click("Allow this plan");
+  await expect(page.getByRole("alert")).toContainText("planner stopped early");
+  await expect(page.getByText("Some details could not be verified")).toBeVisible();
+  await expect(page.getByText("Calendar 2 · No read attempted")).toBeVisible();
+  await expect(page.locator('[data-state="match"]')).toHaveCount(3);
+  await expect(page.getByText("Checked fields agree")).toHaveCount(0);
+  expect(reads).toEqual(["https://events.example/page"]);
+});

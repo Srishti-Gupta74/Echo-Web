@@ -95,7 +95,7 @@ uid,title,location,start
 
 Ask “Check the time and room and draft corrections.” Review the proposed scope. Select just **start** and **location** and allow the plan. The start times represent the same instant. The room differs. Inspect the evidence and **Activity** to see which actions the model chose. Drafts use the verified field values and stay unsent.
 
-The model receives the goal, numbered source types, permitted actions and summary counts. It chooses coverage, orders reads and can retry a failed read once, request a draft or filter previous evidence. Ask for a draft after a check to reuse existing evidence. Ask to retry unavailable sources or recheck conflicts to propose a narrower plan. Echo derives available actions from the last report, offers the affected sources and the union of affected fields, and asks again before making fresh reads. A new report contains only the selected results. Only approved targets can be read. Echo checks the reference again before returning a fresh report. **Monitor these sources** repeats the approved plan without model calls while the view remains open. Sleeping tabs can delay checks. Pasted data and local files remain snapshots.
+The model receives the goal, numbered source types, permitted actions and summary counts. It chooses coverage, orders reads and can retry a failed read once, request a draft or filter previous evidence. Ask for a draft after a check to reuse existing evidence. Ask to retry unavailable sources or recheck conflicts to propose a narrower plan. Echo derives available actions from the last report, offers the affected sources and the union of affected fields, and asks again before making fresh reads. A new report contains only the selected results. Only approved targets can be read. Time and location can be checked together without comparing titles or cancellation status. Echo checks the reference again before returning a fresh report. If the planner fails after a publication attempt, Echo stops further publication reads and marks untouched sources as unread. The report warns about the interruption and retains observations only if the reference still agrees. Cancellation, an expired execution budget or a failed reference check prevents recovery. **Monitor these sources** repeats the approved plan without model calls while the view remains open. Sleeping tabs can delay checks. Pasted data and local files remain snapshots.
 
 ### Source formats
 
@@ -108,7 +108,7 @@ For optional account reads, enable the corresponding Google API and create a des
 
 ### Measure planning
 
-With the model running, use `npm run benchmark` to evaluate 100 initial plan selections. Set `ECHO_SECOND_MODEL=1` for port 8192. The suite combines four source scopes, five field groups and five phrasings. Each record shows the expected and selected actions and elapsed time. The summary measures exact scope selection and latency. Full workflow checks run separately.
+With the model running, use `npm run benchmark` to evaluate 120 initial plan selections. Set `ECHO_SECOND_MODEL=1` for port 8192. The suite combines four source scopes, six field groups and five phrasings. Each record shows the expected and selected actions and elapsed time. The summary measures exact scope selection and latency. Full workflow checks run separately.
 
 ## Evaluate and release
 

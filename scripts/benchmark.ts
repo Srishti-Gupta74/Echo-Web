@@ -49,11 +49,19 @@ const topics = [
     "whether events were cancelled",
   ],
   [
+    "time_and_location",
+    "rooms and hours",
+    "when and where sessions take place",
+    "venues and dates",
+    "time and location",
+    "meeting places and start times",
+  ],
+  [
     "everything",
     "complete event details",
     "all fields",
     "full schedule",
-    "time and location",
+    "all schedule details",
     "names, dates and rooms",
   ],
 ];

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { investigateSources, type Run } from "./agent";
 import type { Action } from "./planner";
+import { CheckError } from "./transport";
 
 function trial(actions: Action[]) {
   const data = { rows: [{ title: "Studio", location: "A", evidence: "Row 2" }], skipped: 0 };
@@ -121,4 +122,53 @@ it("requires new permission for failed reads and rejects unsupported follow-ups"
     await expect(investigateSources({ ...run, previous })).rejects.toThrow("Invalid");
   }
   expect(read).not.toHaveBeenCalled();
+});
+
+it("retains confirmed evidence without reading another source after a planner outage", async () => {
+  const { run, decide, read } = trial([]);
+  decide
+    .mockResolvedValueOnce(plan)
+    .mockResolvedValueOnce({ tool: "read", target: "Sheet" })
+    .mockRejectedValueOnce(new CheckError("offline"));
+  const remaining = vi.fn();
+  run.sources[1]!.read = remaining;
+  const previous = await investigateSources(run);
+  expect(previous).toMatchObject({
+    interrupted: true,
+    draft: false,
+    results: [
+      { label: "Sheet", findings: [{ fields: [{ result: "match" }] }] },
+      { label: "Calendar", at: null, failure: "Not read because planning stopped" },
+    ],
+  });
+  expect(remaining).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(3);
+  decide.mockResolvedValueOnce({ tool: "recheck", target: "unavailable" });
+  const permit = vi.fn<Run["permit"]>(async () => null);
+  await expect(investigateSources({ ...run, previous, permit })).rejects.toThrow("declined");
+  expect(permit.mock.calls[0]?.[0]).toEqual({ targets: ["Calendar"], fields: ["location"] });
+  expect(remaining).not.toHaveBeenCalled();
+});
+
+it("cannot salvage unconfirmed evidence or continue a cancelled check", async () => {
+  for (const cancel of [true, false]) {
+    const { run, decide } = trial([]);
+    const controller = new AbortController();
+    const reference = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ title: "Studio", evidence: "A" }], skipped: 0 })
+      .mockResolvedValueOnce({ rows: [{ title: "Changed", evidence: "A" }], skipped: 0 });
+    run.reference.read = reference;
+    decide
+      .mockResolvedValueOnce(plan)
+      .mockResolvedValueOnce({ tool: "read", target: "Sheet" })
+      .mockImplementationOnce(async () => {
+        if (cancel) controller.abort();
+        throw new CheckError("offline");
+      });
+    await expect(investigateSources({ ...run, signal: controller.signal })).rejects.toThrow(
+      cancel ? /abort/i : /changed/,
+    );
+    expect(reference).toHaveBeenCalledTimes(cancel ? 1 : 2);
+  }
 });

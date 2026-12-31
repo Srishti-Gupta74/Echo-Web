@@ -7,6 +7,12 @@ export function Findings({ report }: { report: Report }) {
   const incomplete = counts.filter((r) => r.skipped || r.failed).length;
   return (
     <section aria-label="Schedule evidence">
+      {report.interrupted && (
+        <p role="alert" className={css.draft}>
+          The planner stopped early. Echo confirmed the reference and kept the evidence it
+          collected. Check coverage below before using these results.
+        </p>
+      )}
       <h2>
         {conflicts
           ? conflicts + " field " + (conflicts === 1 ? "conflict" : "conflicts")
@@ -34,7 +40,10 @@ export function Findings({ report }: { report: Report }) {
         return (
           <div className={css.block} key={result.label}>
             <h3>
-              {result.label} · {new Date(result.at).toISOString().slice(11, 19)} UTC
+              {result.label} ·{" "}
+              {result.at === null
+                ? "No read attempted"
+                : new Date(result.at).toISOString().slice(11, 19) + " UTC"}
             </h3>
             {result.failure ? (
               <p>{result.failure}. No verdict.</p>
