@@ -73,7 +73,7 @@ const item = z.object({
 });
 export function googleEvents(data: unknown) {
   const page = z
-    .object({ items: z.array(z.unknown()).max(250), nextPageToken: z.never().optional() })
+    .object({ items: z.array(z.unknown()).max(1500), nextPageToken: z.never().optional() })
     .parse(data);
   const rows = page.items.flatMap((data, i) => {
     try {
@@ -160,29 +160,58 @@ export async function google(input: unknown, signal: AbortSignal) {
       fields: "nextPageToken,items(summary,iCalUID,start,end,status,location)",
     }).toString();
   }
-  const res = await fetch(url, {
-    headers: { Authorization: "Bearer " + grant.token },
-    redirect: "error",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-  });
-  if (!res.ok || !res.body) throw Error();
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
   let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 1048576) throw Error();
-      chunks.push(value);
+  const items: unknown[] = [];
+  const seen = new Set<string>();
+  for (let page = 0; page < 6; page++) {
+    deadline.throwIfAborted();
+    if (grants.get(slot) !== grant || Date.now() >= grant.expires) throw Error();
+    const res = await fetch(new URL(url), {
+      headers: { Authorization: "Bearer " + grant.token },
+      redirect: "error",
+      signal: deadline,
+    });
+    if (!res.ok || !res.body) {
+      if (res.status === 401 && grants.get(slot) === grant) grants.delete(slot);
+      await res.body?.cancel();
+      throw Error();
     }
-  } finally {
-    await reader.cancel();
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 1048576) throw Error();
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    deadline.throwIfAborted();
+    if (grants.get(slot) !== grant || grant.expires <= Date.now()) throw Error();
+    const data: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (service === "sheet") {
+      const row = Number(range?.match(/([0-9]+):[A-Z]+[0-9]*$/)?.[1] ?? "1");
+      if (!Number.isSafeInteger(row) || row < 1 || row > 10000000) throw Error();
+      return {
+        rows: sheetRows(z.object({ values: z.unknown() }).parse(data).values, row),
+        skipped: 0,
+      };
+    }
+    const next = z
+      .object({
+        items: z.array(z.unknown()).max(250),
+        nextPageToken: z.string().min(1).max(4096).optional(),
+      })
+      .parse(data);
+    items.push(...next.items);
+    if (!next.nextPageToken) return googleEvents({ items });
+    if (seen.has(next.nextPageToken)) throw Error();
+    seen.add(next.nextPageToken);
+    url.searchParams.set("pageToken", next.nextPageToken);
   }
-  if (grants.get(slot) !== grant) throw Error();
-  const data: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  return service === "calendar"
-    ? googleEvents(data)
-    : { rows: sheetRows(z.object({ values: z.unknown() }).parse(data).values), skipped: 0 };
+  throw Error();
 }

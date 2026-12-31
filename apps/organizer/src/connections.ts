@@ -57,6 +57,18 @@ export async function account(spec: Spec, action: "status" | "forget" | "connect
     url: "",
   };
 }
+export function spreadsheetId(value: string) {
+  const input = value.trim();
+  if (/^[-\w]+$/.test(input)) return input;
+  const url = URL.parse(input);
+  const id = url?.pathname.match(
+    /^\/spreadsheets\/(?:u\/\d+\/)?d\/([-\w]+)(?:\/(?:edit|view|preview)?)?$/,
+  )?.[1];
+  if (!url || url.origin !== "https://docs.google.com" || url.username || url.password || !id)
+    throw new CheckError("Use a spreadsheet ID or a Google Sheets sharing link.");
+  return id;
+}
+
 export function source(spec: Spec, index: number, owner: Approval): Source {
   const { kind, value, range } = spec;
   const labels = {
@@ -111,19 +123,21 @@ export function source(spec: Spec, index: number, owner: Approval): Source {
           value,
         ),
     };
-  if (kind === "sheet" || kind === "google")
+  if (kind === "sheet" || kind === "google") {
+    const id = kind === "sheet" ? spreadsheetId(value) : value.trim();
     return {
       ...base,
-      address: names[kind] + " · " + value + (kind === "sheet" ? " · " + range : ""),
+      address: names[kind] + " · " + id + (kind === "sheet" ? " · " + range : ""),
       read: async (signal) =>
         document.parse(
           await connect(
             "google",
-            { session, service: service(spec), action: "read", id: value, range },
+            { session, service: service(spec), action: "read", id, range },
             signal,
           ),
         ),
     };
+  }
   const url = URL.parse(
     kind === "calendar" ? value.trim().replace(/^webcal:\/\//i, "https://") : value,
   );

@@ -91,7 +91,11 @@ export function SourceEditor({
         </label>
       ) : (
         <label>
-          {google ? (kind === "sheet" ? "Spreadsheet ID" : "Calendar ID") : "Public HTTPS URL"}
+          {google
+            ? kind === "sheet"
+              ? "Spreadsheet ID or Google Sheets link"
+              : "Calendar ID"
+            : "Public HTTPS URL"}
           <input
             type={google ? "text" : "url"}
             autoComplete="off"
@@ -122,7 +126,11 @@ export function SourceEditor({
           <p>
             Google grants read access to{" "}
             {kind === "sheet" ? "your spreadsheets" : "events on your calendars"}. Echo requests
-            only the specified {kind === "sheet" ? "range" : "calendar for the next 90 days"}.
+            only the specified{" "}
+            {kind === "sheet"
+              ? "range"
+              : "calendar for the next 90 days (up to six pages per read)"}
+            .
           </p>
           <div className={css.actions}>
             <button type="button" onClick={() => auth("connect")}>

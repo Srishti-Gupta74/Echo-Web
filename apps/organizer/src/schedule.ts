@@ -110,7 +110,7 @@ export function compareSchedules(
   });
 }
 
-export function sheetRows(rows: unknown): Entry[] {
+export function sheetRows(rows: unknown, headerRow = 1): Entry[] {
   const [header, ...data] = z
     .array(z.array(z.string().max(1024)).max(30))
     .min(2)
@@ -129,7 +129,7 @@ export function sheetRows(rows: unknown): Entry[] {
         end: get("end"),
         location: get("location"),
         status: get("status")?.toLowerCase(),
-        evidence: "Row " + (i + 2),
+        evidence: `Row ${headerRow + i + 1}`,
       };
     }),
   );
