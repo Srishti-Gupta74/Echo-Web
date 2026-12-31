@@ -50,6 +50,27 @@ test("compares an external listing only after consent and limits model context",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true,
   );
+  const evidence = page.getByRole("region", { name: "Schedule evidence" });
+  const before = await evidence.innerText();
+  const follow = page.getByLabel("Follow up or start");
+  await page.route(
+    "http://127.0.0.1:8192/v1/chat/completions",
+    (route) => route.fulfill({ status: 503, headers: { "Access-Control-Allow-Origin": "*" } }),
+    { times: 1 },
+  );
+  await follow.fill("Check the website again");
+  await page.getByText("Investigate →").click();
+  await expect(page.getByRole("alert")).toContainText("Model unavailable");
+  await expect(evidence).toHaveText(before, { useInnerText: true, timeout: 2000 });
+  await expect(page.getByText(/Showing the previous report/)).toBeVisible();
+  actions.push({ tool: "investigate", target: "Website 1", channel: "location" });
+  await page.getByText("Investigate →").click();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByRole("alert")).toContainText("Access declined");
+  await expect(evidence).toHaveText(before, { useInnerText: true });
+  expect(reads).toBe(1);
+  await page.getByLabel("Public HTTPS URL").fill("https://events.example/changed");
+  await expect(evidence).toHaveCount(0);
 });
 
 test("recurring reads are opt-in, bounded to the plan and revocable", async ({ page }) => {
@@ -68,15 +89,23 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
       json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
     });
   });
-  await page.route("http://127.0.0.1:5176/read", (route) =>
-    route.fulfill({
+  await page.route("http://127.0.0.1:5176/read", (route) => {
+    reads++;
+    if (reads === 3 || reads === 5) return route.fulfill({ status: 503 });
+    return route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
       json: {
-        rows: [{ title: "Walk", location: ++reads === 1 ? "Gate" : "Field", evidence: "HTML" }],
+        rows: [
+          {
+            title: "Walk",
+            location: reads === 1 || reads === 6 ? "Gate" : "Field",
+            evidence: "HTML",
+          },
+        ],
         skipped: 0,
       },
-    }),
-  );
+    });
+  });
   await page.goto("/#investigate");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
@@ -95,9 +124,19 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
   await page.clock.fastForward(3601000);
   await expect(page.getByRole("status")).toContainText("Schedule changed");
   await expect(page.getByText("1 field conflict")).toBeVisible();
+  await page.clock.fastForward(3601000);
+  await expect(page.getByRole("status")).toContainText("Incomplete check");
+  await page.clock.fastForward(3601000);
+  await expect(page.getByRole("status")).toContainText("Coverage restored", { timeout: 2000 });
+  await expect(page.getByRole("status")).not.toContainText("Schedule changed");
+  await page.clock.fastForward(3601000);
+  await expect(page.getByRole("status")).toContainText("Incomplete check");
+  await page.clock.fastForward(3601000);
+  await expect(page.getByRole("status")).toContainText("Schedule changed");
+  await expect(page.getByText("Checked fields agree")).toBeVisible();
   await button("Stop monitoring").click();
   await page.clock.fastForward(3700000);
-  expect(reads).toBe(2);
+  expect(reads).toBe(6);
   expect(model).toBe(3);
 });
 test("corrects the model scope before any contact", async ({ page }) => {

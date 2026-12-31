@@ -5,22 +5,28 @@ import { type Spec, source } from "./connections";
 import css from "./Investigations.module.css";
 
 function signature(report: Report) {
+  if (report.results.some((r) => r.failure || r.skipped)) return undefined;
   return JSON.stringify(
     report.results
       .toSorted((a, b) => a.label.localeCompare(b.label))
       .map((r) => [
         r.label,
-        r.skipped,
-        r.failure,
-        r.findings.map((f) => [
-          f.expected.title,
-          f.fields.map((field) => [
-            field.name,
-            f.expected[field.name],
-            f.observed?.[field.name],
-            field.result,
-          ]),
-        ]),
+        r.findings
+          .map((f) =>
+            JSON.stringify([
+              f.expected.uid,
+              f.expected.title,
+              f.observed?.uid,
+              f.reason,
+              f.fields.map((field) => [
+                field.name,
+                f.expected[field.name],
+                f.observed?.[field.name],
+                field.result,
+              ]),
+            ]),
+          )
+          .sort(),
       ]),
   );
 }
@@ -56,7 +62,8 @@ export function Monitor({
     change(true);
     setAlert("");
     setLog([]);
-    let last = signature(report);
+    let lastComplete = signature(report);
+    let interrupted = lastComplete === undefined;
     let timer: number;
     const record = (message: string) =>
       setLog((prev) =>
@@ -82,25 +89,22 @@ export function Monitor({
         if (signal.aborted) return;
         const now = signature(fresh);
         const counts = fresh.results.map(summary);
-        const details =
-          counts.reduce((n, c) => n + c.conflicts, 0) +
-          " conflicts · " +
-          counts.reduce((n, c) => n + c.unknown, 0) +
-          " unknown fields";
-        const message =
-          (counts.some((c) => c.failed || c.skipped)
-            ? "Incomplete check"
-            : now === last
-              ? "No change"
-              : "Schedule changed") +
-          " · " +
-          details;
-        if (now !== last || counts.some((c) => c.failed || c.skipped)) setAlert(message);
+        const conflicts = counts.reduce((n, c) => n + c.conflicts, 0);
+        const unknown = counts.reduce((n, c) => n + c.unknown, 0);
+        const changed = lastComplete !== undefined && now !== lastComplete;
+        let status = "No change";
+        if (now === undefined) status = "Incomplete check";
+        else if (changed) status = "Schedule changed";
+        else if (interrupted) status = "Coverage restored";
+        const message = `${status} · ${conflicts} conflict${conflicts === 1 ? "" : "s"} · ${unknown} unknown field${unknown === 1 ? "" : "s"}`;
+        if (now === undefined || changed || interrupted) setAlert(message);
         record(message);
-        last = now;
+        interrupted = now === undefined;
+        if (now !== undefined) lastComplete = now;
         update(fresh);
       } catch {
         if (signal.aborted) return;
+        interrupted = true;
         const message = "Reference unavailable or changed. Showing the previous report.";
         record(message);
         setAlert(message);

@@ -135,7 +135,8 @@ export default function Investigations({
     const { signal } = controller;
     current.current = controller;
     setBusy(true);
-    clear();
+    log([]);
+    setError("");
     const began = performance.now();
     const trace = (line: string) => {
       if (!signal.aborted)
@@ -318,7 +319,7 @@ export default function Investigations({
           </ol>
         </details>
       )}
-      {report && (
+      {report && !busy && !error && (
         <Monitor
           report={report}
           items={items}
@@ -328,7 +329,16 @@ export default function Investigations({
           change={watch}
         />
       )}
-      {report && <Findings report={report} />}
+      {report && !busy && (
+        <>
+          {error && (
+            <p className={css.draft}>
+              Showing the previous report. These results were not refreshed.
+            </p>
+          )}
+          <Findings report={report} />
+        </>
+      )}
       {permission && <Consent request={permission} />}
     </div>
   );
