@@ -277,6 +277,12 @@ export default function Investigations({
       {!visitor?.planning && (
         <p>Choose an on-device model or enable planning in Model settings to begin.</p>
       )}
+      {report && !busy && !watching && (
+        <p>
+          Ask about this report, draft corrections from its evidence or recheck affected
+          sources. A new check replaces these results.
+        </p>
+      )}
       <form
         className={css.question}
         onSubmit={(e) => {

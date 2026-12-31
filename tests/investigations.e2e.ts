@@ -186,3 +186,70 @@ test("corrects the model scope before any contact", async ({ page }) => {
     "Calendar 2",
   );
 });
+
+test("rechecks only the publications and fields implicated by prior evidence", async ({
+  page,
+}) => {
+  const actions = [
+    { tool: "investigate", target: "all", channel: "everything" },
+    { tool: "read", target: "CSV feed 1" },
+    { tool: "read", target: "Sheet 2" },
+    { tool: "finish" },
+    { tool: "prepare" },
+    { tool: "recheck", target: "conflicts" },
+    { tool: "read", target: "Sheet 2" },
+    { tool: "finish" },
+  ];
+  const requests: string[] = [];
+  const reads: string[] = [];
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) => {
+    requests.push(route.request().postData() ?? "");
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    });
+  });
+  await page.route("http://127.0.0.1:5176/*", (route) => {
+    const data = route.request().postDataJSON();
+    reads.push(data.id ?? data.format);
+    const location = reads.length === 2 ? "Lobby" : "Annex";
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { rows: [{ title: "Clay workshop", location, evidence: "Row 2" }], skipped: 0 },
+    });
+  });
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page.getByLabel("Schedule with headers").fill("title,location\nClay workshop,Annex");
+  await page.getByRole("combobox", { name: "Publication 1" }).selectOption("feed");
+  await page.getByLabel("Public HTTPS URL").fill("https://events.example/latest.csv");
+  await click("+ Add publication");
+  await page.getByRole("combobox", { name: "Publication 2" }).selectOption("sheet");
+  await page
+    .getByLabel("Spreadsheet ID or Google Sheets link")
+    .fill("https://docs.google.com/spreadsheets/d/sample-book/edit?usp=sharing");
+  await click("Model settings");
+  await click("Use second local model");
+  await page.getByLabel("Investigation goal").fill("Check everything");
+  await click("Investigate →");
+  await click("Allow this plan");
+  await expect(page.getByText("1 field conflict")).toBeVisible();
+  const follow = page.getByLabel("Follow up or start");
+  await follow.fill("Draft the fix");
+  await click("Investigate →");
+  await expect(page.getByText("Correction draft · unsent")).toBeVisible();
+  await follow.fill("See if it is fixed");
+  await click("Investigate →");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(dialog.getByLabel("location")).toBeChecked();
+  await expect(dialog.getByLabel(/Sheet 2/)).toBeChecked();
+  expect(reads).toEqual(["csv", "sample-book"]);
+  await click("Allow this plan");
+  await expect(page.getByText("Checked fields agree")).toBeVisible();
+  expect(reads).toEqual(["csv", "sample-book", "sample-book"]);
+  expect(requests.join(" ")).not.toMatch(
+    /Clay workshop|Annex|Lobby|sample-book|events\.example/,
+  );
+});

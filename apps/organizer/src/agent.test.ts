@@ -72,3 +72,53 @@ it("keeps model reads inside a corrected plan", async () => {
   await expect(investigateSources(run)).rejects.toThrow("Invalid");
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it("plans issue-specific follow-ups and drafts without giving the model event text", async () => {
+  const { run, read, decide } = trial([
+    { ...plan, channel: "everything" },
+    { tool: "read", target: "Sheet" },
+    { tool: "read", target: "Calendar" },
+  ]);
+  const other = vi.fn().mockResolvedValue({
+    rows: [{ title: "Studio", location: "B", evidence: "Feed" }],
+    skipped: 0,
+  });
+  run.sources[1]!.read = other;
+  const previous = await investigateSources(run);
+  read.mockClear();
+  other.mockClear();
+  decide.mockResolvedValueOnce({ tool: "prepare" });
+  const draft = await investigateSources({ ...run, previous });
+  expect(draft).toMatchObject({ draft: true, view: "conflicts", checked: previous.checked });
+  expect(read).not.toHaveBeenCalled();
+  expect(other).not.toHaveBeenCalled();
+  decide
+    .mockResolvedValueOnce({ tool: "recheck", target: "conflicts" })
+    .mockResolvedValueOnce({ tool: "read", target: "Calendar" });
+  const permit = vi.fn<Run["permit"]>(async (p) => p);
+  const fresh = await investigateSources({ ...run, previous, permit });
+  expect(permit.mock.calls[0]?.[0]).toEqual({ targets: ["Calendar"], fields: ["location"] });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(other).toHaveBeenCalledTimes(1);
+  expect(fresh.results.map((r) => r.label)).toEqual(["Calendar"]);
+  expect(JSON.stringify(decide.mock.calls)).not.toContain("Studio");
+});
+it("requires new permission for failed reads and rejects unsupported follow-ups", async () => {
+  const { run, read, decide } = trial([
+    plan,
+    { tool: "read", target: "Sheet" },
+    { tool: "read", target: "Calendar" },
+  ]);
+  run.sources[1]!.read = vi.fn().mockRejectedValue(Error());
+  const previous = await investigateSources(run);
+  read.mockClear();
+  decide.mockResolvedValueOnce({ tool: "recheck", target: "unavailable" });
+  const permit = vi.fn<Run["permit"]>(async () => null);
+  await expect(investigateSources({ ...run, previous, permit })).rejects.toThrow("declined");
+  expect(permit.mock.calls[0]?.[0]?.targets).toEqual(["Calendar"]);
+  for (const action of [{ tool: "recheck", target: "conflicts" }, { tool: "prepare" }]) {
+    decide.mockResolvedValueOnce(action);
+    await expect(investigateSources({ ...run, previous })).rejects.toThrow("Invalid");
+  }
+  expect(read).not.toHaveBeenCalled();
+});
