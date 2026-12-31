@@ -1,5 +1,6 @@
 import { type Report, summary } from "./agent";
 import { CalendarCorrection, type Receipt } from "./CalendarCorrection";
+import { calendarEdits } from "./calendarEdits";
 import css from "./Investigations.module.css";
 export function Findings({
   report,
@@ -59,63 +60,82 @@ export function Findings({
                 {result.skipped > 0 && (
                   <p>{result.skipped} unsupported entries skipped. Coverage is incomplete.</p>
                 )}
-                {!visible.length && <p>No rows in this view.</p>}
-                {visible.map(({ observed, expected, fields, reason }) => (
-                  <div className={css.item} key={JSON.stringify(expected)}>
-                    <strong>{expected.title}</strong>
+                {result.calendarKeys && (
+                  <details>
+                    <summary>Find event UIDs for Google Sheets</summary>
                     <p>
-                      {expected.evidence} · {observed?.evidence ?? reason}
-                      {observed &&
-                        (expected.uid && expected.uid === observed.uid
-                          ? " · Shared ID"
-                          : expected.eventUrl && expected.eventUrl === observed.eventUrl
-                            ? " · Shared event link"
-                            : " · Unique title")}
+                      Match the event and date, then copy its UID into the <code>uid</code>{" "}
+                      column in your Sheet. Keep this identifier when renaming an event. Run a
+                      fresh comparison after updating the Sheet.
                     </p>
-                    {fields.map(({ name, result }) => (
-                      <div key={name} className={css.field} data-state={result}>
-                        <b>{name}</b>
-                        <span>
-                          Expected <code>{expected[name] ?? "—"}</code>
-                        </span>
-                        <span>
-                          Observed <code>{observed?.[name] ?? "—"}</code>
-                        </span>
-                        <strong>{result}</strong>
-                      </div>
+                    {result.calendarKeys.map(({ title, start, uid }) => (
+                      <p key={JSON.stringify([title, start, uid])}>
+                        <b>{title}</b> · {start}
+                        <br />
+                        <code>{uid}</code>
+                      </p>
                     ))}
-                    {finish &&
-                      !report.interrupted &&
-                      report.reference.proof?.kind === "sheet" &&
-                      result.proof?.kind === "calendar" &&
-                      observed &&
-                      result.proof.eligible.includes(observed.evidence) &&
-                      (!expected.status || expected.status === "confirmed") &&
-                      (!expected.start || expected.start === observed.start) &&
-                      (!expected.end || expected.end === observed.end) &&
-                      fields.some((f) => f.name === "location" && f.result === "conflict") && (
-                        <CalendarCorrection
-                          sheet={report.reference.proof.id}
-                          calendar={result.proof.id}
-                          index={report.reference.rows.indexOf(expected)}
-                          finish={finish}
-                        />
+                  </details>
+                )}
+                {!visible.length && <p>No rows in this view.</p>}
+                {visible.map((finding) => {
+                  const { observed, expected, fields, reason } = finding;
+                  const edits = calendarEdits(finding);
+                  return (
+                    <div className={css.item} key={JSON.stringify(expected)}>
+                      <strong>{expected.title}</strong>
+                      <p>
+                        {expected.evidence} · {observed?.evidence ?? reason}
+                        {observed &&
+                          (expected.uid && expected.uid === observed.uid
+                            ? " · Shared ID"
+                            : expected.eventUrl && expected.eventUrl === observed.eventUrl
+                              ? " · Shared event link"
+                              : " · Unique title")}
+                      </p>
+                      {fields.map(({ name, result }) => (
+                        <div key={name} className={css.field} data-state={result}>
+                          <b>{name}</b>
+                          <span>
+                            Expected <code>{expected[name] ?? "—"}</code>
+                          </span>
+                          <span>
+                            Observed <code>{observed?.[name] ?? "—"}</code>
+                          </span>
+                          <strong>{result}</strong>
+                        </div>
+                      ))}
+                      {finish &&
+                        !report.interrupted &&
+                        report.reference.proof?.kind === "sheet" &&
+                        result.proof?.kind === "calendar" &&
+                        observed &&
+                        result.proof.eligible.includes(observed.evidence) &&
+                        edits.length > 0 && (
+                          <CalendarCorrection
+                            fields={edits.map((c) => c.name)}
+                            sheet={report.reference.proof.id}
+                            calendar={result.proof.id}
+                            index={report.reference.rows.indexOf(expected)}
+                            finish={finish}
+                          />
+                        )}
+                      {report.draft && fields.some((f) => f.result === "conflict") && (
+                        <div className={css.draft}>
+                          <b>Correction draft · unsent</b>
+                          {fields
+                            .filter((f) => f.result === "conflict")
+                            .map(({ name }) => (
+                              <p key={name}>
+                                Please update {name} for {expected.title} from{" "}
+                                {observed?.[name]} to {expected[name]}.
+                              </p>
+                            ))}
+                        </div>
                       )}
-                    {report.draft && fields.some((f) => f.result === "conflict") && (
-                      <div className={css.draft}>
-                        <b>Correction draft · unsent</b>
-                        {fields
-                          .filter((f) => f.result === "conflict")
-                          .map(({ name }) => (
-                            <p key={name}>
-                              Please update {name} for {expected.title} from {observed?.[name]}{" "}
-                              to {expected[name]}.
-                            </p>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </>
             )}
           </div>

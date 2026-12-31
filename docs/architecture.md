@@ -79,7 +79,7 @@ This browser remembers event titles and selection IDs in local storage. The orga
 
 ## Investigate connected schedules
 
-Run `npm run dev` and open **Investigate** in the organizer. The organizer uses a local read connector on port 5176 that accepts requests from the organizer origin. Keep the connector on loopback. Enter one trusted reference plus one to five publications. Choose a planning model or select **Check without a model**. Manual checks start with no publications or fields selected. After consent they check the selected publications once without inference or automatic retries.
+Run `npm run dev` and open **Investigate** in the organizer. The organizer uses a local connector on port 5176 that accepts requests from the organizer origin. Keep the connector on loopback. Enter one trusted reference plus one to five publications. Choose a planning model or select **Check without a model**. Manual checks start with no publications or fields selected. After consent they check the selected publications once without inference or automatic retries.
 
 To try an offline comparison with a local model, select **CSV schedule** for both inputs. Paste the first block as the reference and the second as the publication.
 
@@ -106,13 +106,19 @@ The model receives the goal, numbered source types, permitted actions and summar
 
 For optional account reads, enable the corresponding Google API and create a desktop OAuth client. Keep the downloaded JSON outside the repository. Set `ECHO_GOOGLE_CLIENT` to its absolute path before starting Echo. Select **Google Calendar** or **Google Sheets**, enter a calendar ID or a spreadsheet ID or sharing link and an A1 range, then choose **Connect Google**, **Open Google sign-in** and **Check connection**. Each service requests its own read-only scope. Calendar reads cover the next 90 days with a limit of six pages, 1,500 events, 12 seconds and 1 MiB across the entire read. An incomplete page sequence fails the read. For Sheets, the A1 range determines which tab and rows to read. A sharing link supplies only the document ID. Include the tab name in the range to read a specific tab. The connector keeps access tokens in memory for up to one hour. Reloading loses the tab session. **Disconnect** clears local access for that service.
 
-### Correct a Google Calendar location
+### Correct a Google Calendar event
 
-Use Google Sheets as the reference, supply an explicit Calendar ID instead of the `primary` alias and compare locations. Use a dedicated test calendar first. A review is available for a unique match with two different locations, a complete Calendar read and a confirmed, unlocked, standalone event you organize without guests. Any supplied reference times must agree. Monitoring, model tools and ordinary connections have no edit action.
+Use Google Sheets as the reference and an explicit Calendar ID instead of the `primary` alias. Try a dedicated test calendar first. Echo requires a complete read, owner access and a confirmed, unlocked, standalone event you organize without guests. Monitoring and model tools have no edit action.
+
+Use the columns `title`, `location`, `uid`, `start` and `end`. Expand the A1 range to cover them. Choose the fields to compare in the read plan. Echo offers one review per event for eligible conflicts among those fields.
+
+- **Title** requires a unique shared iCalendar UID. Include title in a check and expand **Find event UIDs for Google Sheets**. Identify the correct event by name and date and copy its UID into the corresponding Sheet row. Keep that UID when changing the title. Run a fresh check. A similar title or time alone cannot authorize a rename.
+- **Date and time** require both start and end in the Sheet and the comparison. Format those columns as plain text. For timed events use ISO timestamps with offsets, such as `2030-05-15T09:00:00+05:30` and `2030-05-15T10:00:00+05:30`. The review shows browser-local times and UTC. All-day events use dates with an exclusive end. A one-day event on May 15 starts on `2030-05-15` and ends on `2030-05-16`. Echo preserves the event type and checks both endpoints together.
+- **Location** requires a value on both sides. A unique title can identify an event for location and schedule corrections. When only the title identifies the event, conflicting times must be resolved together with a location change.
 
 Enable `https://www.googleapis.com/auth/calendar.events.owned` in Google Auth Platform Data Access. **Review Calendar correction** shows the event, Sheet row, change and operation ID. Authorize Google access as the calendar owner and choose **Check edit permission**. This scope permits event management across owned calendars. The connector binds the token to one three-minute review and discards local access on use, cancellation or expiry. Revoking the app's Google account permission is a separate step.
 
-**Approve and update location** consumes the review. The connector rereads both sources and checks the parsed Sheet rows and matched event version. It sends one conditional PATCH with the location and a private `echoLocationOperation` property. A concurrent Calendar edit invalidates the ETag. Sheets and Calendar cannot commit atomically. A fresh read of both the event and Sheet must confirm the change and marker for a verified result. A matching location without that marker leaves attribution unresolved.
+Approving consumes the review. The connector rereads both sources and checks the parsed Sheet rows and matched event version. It sends one conditional PATCH with the reviewed fields and a private `echoCalendarOperation` property. A concurrent Calendar edit invalidates the ETag. Sheets and Calendar cannot commit atomically. A fresh read of both the event and Sheet must confirm every reviewed value and the operation marker for a verified result. A matching location without that marker leaves attribution unresolved.
 
 Google evidence stays in connector memory for ten minutes, or longer while bound to an active review. **Verify again without editing** can reconcile an uncertain response until ten minutes after the review expires. Reloading the tab, reconnecting or restarting the connector loses that recovery context. In that case reconnect and compare again before considering another edit. The private ID stays on the event until replaced or removed.
 

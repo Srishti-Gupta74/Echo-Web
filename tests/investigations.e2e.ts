@@ -381,6 +381,7 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
         rows: [
           {
             title: "North walk",
+            uid: "walk-id",
             evidence: reference ? "Row 2" : "Calendar event 1",
             location: reference ? "Lake" : "Park",
           },
@@ -395,6 +396,7 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
     }
     if (req.action === "review") {
       expect(req.calendar).toBe(calendar);
+      expect(req.fields).toEqual(["location"]);
       expect(req.index).toBe(0);
       operation = crypto.randomUUID();
       return respond({
@@ -407,8 +409,8 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
         sheet,
         range: "Sessions!A1:B3",
         row: "Row 2",
-        from: "Park",
-        to: "Lake",
+        uid: "walk-id",
+        changes: [{ name: "location", from: "Park", to: "Lake" }],
         start: "2029-01-01",
         end: "2029-01-02",
       });
@@ -422,7 +424,7 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
       status: "verified",
       acknowledged: true,
       at: Date.now(),
-      location: "Lake",
+      observations: [{ name: "location", value: "Lake" }],
     });
   });
   await page.goto("/#investigate");
@@ -459,4 +461,97 @@ test("requires explicit Calendar approval and offers read-only recovery", async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true,
   );
+});
+
+test("shows the matching UID and reviews a rename and schedule without changing the room", async ({
+  page,
+}) => {
+  const uid = crypto.randomUUID(),
+    operation = crypto.randomUUID();
+  const actions: string[] = [];
+  const changes = [
+    { name: "title", from: "North walk", to: "Evening walk" },
+    { name: "start", from: "2029-02-01T09:00:00.000Z", to: "2029-02-02T11:30:00.000Z" },
+    { name: "end", from: "2029-02-01T10:00:00.000Z", to: "2029-02-02T12:30:00.000Z" },
+  ];
+  await page.route("http://127.0.0.1:5176/google", (route) => {
+    const req = route.request().postDataJSON();
+    actions.push(req.action);
+    const respond = (json: unknown) =>
+      route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json });
+    if (req.action === "read") {
+      const ref = req.service === "sheet";
+      return respond({
+        rows: [
+          {
+            uid,
+            evidence: ref ? "Row 2" : "Calendar event 1",
+            location: ref ? "Lake" : "Park",
+            ...Object.fromEntries(changes.map((c) => [c.name, ref ? c.to : c.from])),
+          },
+        ],
+        skipped: 0,
+        proof: {
+          id: crypto.randomUUID(),
+          kind: req.service,
+          eligible: ref ? [] : ["Calendar event 1"],
+        },
+      });
+    }
+    if (req.action === "review") {
+      expect(req.fields).toEqual(["title", "start", "end"]);
+      return respond({
+        operation,
+        uid,
+        expires: Date.now() + 180000,
+        url: "https://accounts.google.com/",
+        title: "North walk",
+        event: "event001",
+        calendar: "team",
+        sheet: "schedule",
+        range: "A1:F101",
+        row: "Row 2",
+        changes,
+        start: changes[1]?.from,
+        end: changes[2]?.from,
+      });
+    }
+    expect(req.operation).toBe(operation);
+    if (req.action === "ready") return respond({ ready: true });
+    expect(req.action).toBe("approve");
+    expect(Object.keys(req).sort()).toEqual(["action", "operation", "session"]);
+    return respond({
+      status: "verified",
+      acknowledged: true,
+      at: Date.now(),
+      observations: changes.map((c) => ({ name: c.name, value: c.to })),
+    });
+  });
+  await page.goto("/#investigate");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByRole("combobox", { name: "Reference", exact: true }).selectOption("sheet");
+  await page.getByLabel("Spreadsheet ID or Google Sheets link").fill("schedule");
+  await page
+    .getByRole("combobox", { name: "Publication 1", exact: true })
+    .selectOption("google");
+  await page.getByLabel("Calendar ID", { exact: true }).fill("team");
+  await button("Check without a model").click();
+  for (const name of [/Calendar 1/, /^title$/i, /^start$/i, /^end$/i])
+    await page.getByRole("checkbox", { name }).check();
+  await button("Allow this plan").click();
+  await page.getByText("Find event UIDs for Google Sheets").click();
+  await expect(page.getByText(uid, { exact: true })).toBeVisible();
+  await button("Review Calendar correction").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("North walk → Evening walk");
+  await expect(dialog).toContainText("2029-02-02T11:30:00.000Z");
+  await expect(dialog).toContainText("2029-02-02T12:30:00.000Z");
+  await expect(dialog).not.toContainText("Lake");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button("Check edit permission").click();
+  expect(actions).not.toContain("approve");
+  await button("Approve and update event").click();
+  await expect(page.getByRole("status")).toContainText("Verified in Google Calendar");
+  await expect(page.getByText("Match", { exact: true })).toHaveCount(3);
+  expect(actions.filter((a) => a === "approve")).toHaveLength(1);
 });

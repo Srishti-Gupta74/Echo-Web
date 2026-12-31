@@ -17,6 +17,7 @@ export type Observation = {
   at: number | null;
   findings: Finding[];
   proof?: Proof;
+  calendarKeys?: Pick<Entry, "title" | "start" | "uid">[];
   skipped: number;
   failure?: string;
 };
@@ -371,6 +372,15 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
           findings: compareSchedules(reference.rows, data.rows, plan.fields),
           skipped: data.skipped,
           ...(data.proof ? { proof: data.proof } : {}),
+          ...(data.proof?.kind === "calendar" &&
+          reference.proof?.kind === "sheet" &&
+          plan.fields.includes("title")
+            ? {
+                calendarKeys: data.rows
+                  .filter((r) => r.uid && r.start)
+                  .map(({ title, start, uid }) => ({ title, start, uid })),
+              }
+            : {}),
         };
       } catch {
         signal.throwIfAborted();

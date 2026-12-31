@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { type Editable, edit, editable } from "./calendarEdits";
 import { correction } from "./connections";
 import css from "./Investigations.module.css";
 import styles from "./Workspace.module.css";
@@ -11,8 +12,8 @@ const preview = z.object({
   title: z.string(),
   start: z.string(),
   end: z.string(),
-  from: z.string(),
-  to: z.string(),
+  changes: z.array(edit).min(1).max(4),
+  uid: z.string(),
   row: z.string(),
   event: z.string(),
   calendar: z.string(),
@@ -21,10 +22,10 @@ const preview = z.object({
 });
 const messages = {
   verified:
-    "Verified in Google Calendar. The location matches the Sheet and the event carries this operation ID.",
+    "Verified in Google Calendar. All reviewed values match the Sheet and the event carries this operation ID.",
   observed:
-    "The location matches the Sheet. Echo could not attribute the change to this operation.",
-  different: "Calendar and the approved location still differ.",
+    "The reviewed values match the Sheet. Echo could not attribute the change to this operation.",
+  different: "One or more reviewed values still differ.",
   unknown: "Verification incomplete. Check again before considering another edit.",
   stale: "Google rejected the edit because the event changed. Run a new comparison.",
   blocked:
@@ -42,7 +43,7 @@ const outcome = z.object({
     "denied",
   ]),
   at: z.number().optional(),
-  location: z.string().optional(),
+  observations: z.array(z.object({ name: editable, value: z.string().nullable() })).optional(),
   acknowledged: z.boolean().optional(),
 });
 type Preview = z.infer<typeof preview>;
@@ -60,6 +61,64 @@ async function submit(
     return { ...preview, status: "unknown" };
   }
 }
+const labels = { title: "Title", start: "Start", end: "End", location: "Location" };
+function display(name: Editable, value: string) {
+  if (name !== "start" && name !== "end") return value;
+  if (value.length === 10) return value + (name === "end" ? " (exclusive)" : " (all day)");
+  return (
+    new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZoneName: "shortOffset",
+    }).format(new Date(value)) +
+    " · " +
+    value
+  );
+}
+function Changes({
+  changes,
+  observations,
+}: {
+  changes: Preview["changes"];
+  observations?: Receipt["observations"];
+}) {
+  return (
+    <div className={observations ? undefined : css.draft}>
+      {changes.map(({ name, from, to }) => {
+        const seen = observations?.find((o) => o.name === name);
+        return (
+          <p key={name}>
+            <b>{labels[name]}</b>
+            <br />
+            <bdi>{display(name, from)}</bdi>
+            {from === to ? (
+              " (unchanged)"
+            ) : (
+              <>
+                {" "}
+                →{" "}
+                <strong>
+                  <bdi>{display(name, to)}</bdi>
+                </strong>
+              </>
+            )}
+            {seen && (
+              <>
+                <br />
+                Observed · <bdi>{seen.value ? display(name, seen.value) : "Missing"}</bdi> ·{" "}
+                <b>{seen.value === to ? "Match" : "Differs"}</b>
+              </>
+            )}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 export function CorrectionReceipt({
   receipt,
   update,
@@ -68,23 +127,20 @@ export function CorrectionReceipt({
   update: (value: Receipt) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const { status, title, from, to, operation, calendar, location, at, acknowledged } = receipt;
+  const { status, title, changes, operation, calendar, observations, at, acknowledged } =
+    receipt;
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => heading.current?.focus(), []);
   return (
     <section className={css.block} aria-label="Calendar correction result">
       <h2 ref={heading} tabIndex={-1}>
-        {title} · {from} → {to}
+        {changes.find((c) => c.name === "title")?.to ?? title} · Calendar review
       </h2>
       <p role="status">
         <strong>{busy ? "Reading Calendar and Sheets again…" : messages[status]}</strong>
       </p>
-      {at && (
-        <p>
-          Observed location · <code>{location ?? "Missing"}</code> ·{" "}
-          {new Date(at).toISOString()}
-        </p>
-      )}
+      <Changes changes={changes} observations={observations} />
+      {at && <p>Read back · {new Date(at).toISOString()}</p>}
       {acknowledged !== undefined && (
         <p>
           {acknowledged
@@ -117,11 +173,13 @@ export function CalendarCorrection({
   sheet,
   calendar,
   index,
+  fields,
   finish,
 }: {
   sheet: string;
   calendar: string;
   index: number;
+  fields: Editable[];
   finish: (receipt: Receipt) => void;
 }) {
   const [plan, setPlan] = useState<Preview>();
@@ -150,7 +208,9 @@ export function CalendarCorrection({
     setExpired(false);
     setNotice("");
     try {
-      setPlan(preview.parse(await correction({ action: "review", sheet, calendar, index })));
+      setPlan(
+        preview.parse(await correction({ action: "review", sheet, calendar, index, fields })),
+      );
     } catch {
       setNotice(
         "Review unavailable. Check your Google connections and run a fresh comparison.",
@@ -180,22 +240,19 @@ export function CalendarCorrection({
             cancel();
           }}
         >
-          <h2 id={"edit-" + plan.operation}>Change one event location?</h2>
+          <h2 id={"edit-" + plan.operation}>Update this Calendar event?</h2>
           <p>
             <b>{plan.title}</b>
             <br />
             {plan.start} – {plan.end}
           </p>
-          <div className={css.draft}>
-            Location ·{" "}
-            <strong>
-              <bdi>{plan.from}</bdi> → <bdi>{plan.to}</bdi>
-            </strong>
-          </div>
+          <Changes changes={plan.changes} />
           <p>
             Calendar · {plan.calendar}
             <br />
             Event · {plan.event}
+            <br />
+            UID · {plan.uid}
           </p>
           <p>
             Sheet · {plan.sheet}
@@ -203,8 +260,8 @@ export function CalendarCorrection({
             {plan.range} · {plan.row}
           </p>
           <p>
-            Echo will recheck both sources, update this location and save a private operation ID
-            on the event, then read Calendar and Sheets again.
+            Echo will recheck both sources, apply the changes above and save a private operation
+            ID on the event, then read Calendar and Sheets again.
           </p>
           <p>
             Operation · <code>{plan.operation}</code>
@@ -248,7 +305,9 @@ export function CalendarCorrection({
                     finish(await submit("approve", plan));
                   }}
                 >
-                  Approve and update location
+                  {plan.changes.length === 1 && plan.changes[0]?.name === "location"
+                    ? "Approve and update location"
+                    : "Approve and update event"}
                 </button>
               ) : (
                 <button

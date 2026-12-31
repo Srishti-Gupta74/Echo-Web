@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { Approval } from "../../publication";
 import { investigateSources, modelDecider, type Plan, type Report, type Source } from "./agent";
 import { CorrectionReceipt, type Receipt } from "./CalendarCorrection";
-import { initial, type Spec, source } from "./connections";
+import { initial, names, type Spec, source } from "./connections";
 import { Findings } from "./Findings";
 import css from "./Investigations.module.css";
 import { Monitor } from "./Monitor";
@@ -88,6 +88,13 @@ function Consent({ request }: { request: Permission }) {
         </div>
       </fieldset>
       <p>
+        {request.reference.address.startsWith(names.sheet) &&
+          request.sources.some((s) => s.address.startsWith(names.google)) && (
+            <span>
+              Check both start and end for schedule corrections. Check title to see Calendar
+              UIDs for renames.{" "}
+            </span>
+          )}
         Echo reads the reference twice to detect changes and each selected publication once
         {request.manual ? "." : ", with one retry if unavailable."}
       </p>
@@ -291,9 +298,16 @@ export default function Investigations({
               short-lived reviews.
             </p>
             <p>
-              To correct a location, use Google Sheets as the reference and an explicit Google
+              To correct an event, use Google Sheets as the reference and an explicit Google
               Calendar ID. Echo offers a separate review for confirmed, standalone events you
               organize without guests. Monitoring and model calls cannot edit events.
+            </p>
+            <p>
+              Compare title to find Calendar UIDs. Add the matching <code>uid</code> to your
+              Sheet before editing a title. For dates and times, compare both <code>start</code>{" "}
+              and <code>end</code>. Format these columns as plain text. Use times with an offset
+              such as <code>2030-05-15T09:00:00+05:30</code> or all-day dates with the day after
+              the event as the end.
             </p>
           </details>
         </div>

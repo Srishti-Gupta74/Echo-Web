@@ -205,7 +205,7 @@ async function read({ session, service, id, range }: SourceRead, signal: AbortSi
       timeMin: new Date().toISOString(),
       timeMax: new Date(Date.now() + 90 * 86400000).toISOString(),
       fields:
-        "nextPageToken,accessRole,items(summary,iCalUID,start,end,status,location,id,etag,eventType,organizer(self),attendees(responseStatus),attendeesOmitted,recurringEventId,recurrence,locked)",
+        "nextPageToken,accessRole,items(summary,iCalUID,start,end,endTimeUnspecified,status,location,id,etag,eventType,organizer(self),attendees(responseStatus),attendeesOmitted,recurringEventId,recurrence,locked)",
     }).toString();
   }
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)]);

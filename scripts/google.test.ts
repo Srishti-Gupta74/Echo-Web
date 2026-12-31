@@ -127,7 +127,7 @@ it("reads a complete window across pages, rejects token loops and clears expired
   });
 });
 
-async function setup(overrides: Record<string, unknown> = {}) {
+async function setup(overrides: Record<string, unknown> = {}, rows?: string[][]) {
   vi.stubEnv("ECHO_GOOGLE_CLIENT", "fixture");
   const session = crypto.randomUUID();
   const signal = new AbortController().signal;
@@ -149,7 +149,7 @@ async function setup(overrides: Record<string, unknown> = {}) {
   const state = {
     scope: "",
     role: "owner",
-    values: [
+    values: rows ?? [
       ["title", "location"],
       ["Walk", "West"],
     ],
@@ -157,6 +157,7 @@ async function setup(overrides: Record<string, unknown> = {}) {
     status: 200,
     lose: false,
     marker: true,
+    observed: {} as Record<string, unknown>,
     unavailable: false,
     writes: [] as RequestInit[],
     checks: 0,
@@ -188,7 +189,7 @@ async function setup(overrides: Record<string, unknown> = {}) {
       if (state.status !== 200) return new Response(null, { status: state.status });
       const body = JSON.parse(String(init.body));
       Object.assign(event, {
-        location: body.location,
+        ...body,
         etag: '"v2"',
         extendedProperties: state.marker ? body.extendedProperties : undefined,
       });
@@ -197,7 +198,9 @@ async function setup(overrides: Record<string, unknown> = {}) {
     }
     if (headers.get("Authorization") !== "Bearer readonly") throw Error();
     state.checks++;
-    return state.unavailable ? new Response(null, { status: 503 }) : Response.json(event);
+    return state.unavailable
+      ? new Response(null, { status: 503 })
+      : Response.json({ ...event, ...state.observed });
   });
   vi.stubGlobal("fetch", send);
   async function signIn(auth: unknown, scope?: string) {
@@ -217,10 +220,11 @@ async function setup(overrides: Record<string, unknown> = {}) {
     range: "Sessions!A1:B9",
   });
   const published = await run({ action: "read", service: "calendar", id: calendar });
-  async function review() {
+  async function review(fields = ["location"]) {
     if (!("proof" in sheet) || !("proof" in published)) throw Error();
     const auth = await run({
       action: "review",
+      fields,
       index: 0,
       sheet: sheet.proof.id,
       calendar: published.proof.id,
@@ -262,7 +266,11 @@ it("keeps a shared calendar readable and blocks an edit after access changes", a
 it("requires a separate grant and explicit approval, then verifies through the reader", async () => {
   const { review, state } = await setup();
   const { act, auth, enable } = await review();
-  expect(auth).toMatchObject({ title: "Walk", from: "East", to: "West", row: "Row 2" });
+  expect(auth).toMatchObject({
+    title: "Walk",
+    changes: [{ name: "location", from: "East", to: "West" }],
+    row: "Row 2",
+  });
   await expect(act("approve")).rejects.toThrow();
   expect(await enable()).toBe(true);
   expect(state.scope).toBe("https://www.googleapis.com/auth/calendar.events.owned");
@@ -274,7 +282,7 @@ it("requires a separate grant and explicit approval, then verifies through the r
   await expect(act("approve")).rejects.toThrow();
   expect(await approval).toMatchObject({
     status: "verified",
-    location: "West",
+    observations: [{ name: "location", value: "West" }],
     acknowledged: true,
   });
   expect(state.writes).toHaveLength(1);
@@ -284,13 +292,14 @@ it("requires a separate grant and explicit approval, then verifies through the r
   });
   expect(JSON.parse(String(state.writes[0]?.body))).toEqual({
     location: "West",
-    extendedProperties: { private: { echoLocationOperation: auth.operation } },
+    extendedProperties: { private: { echoCalendarOperation: auth.operation } },
   });
   expect(state.checks).toBe(1);
   expect(state.reads).toBe(3);
   expect(await act("ready")).toEqual({ ready: false });
 });
 it.each([
+  { endTimeUnspecified: true },
   { attendees: [{}] },
   { attendeesOmitted: true },
   { locked: true },
@@ -380,4 +389,124 @@ it("does not infer verification from a successful write response", async () => {
   state.values[1] = ["Walk", "Another place"];
   expect(await act("verify")).toEqual({ status: "unknown", acknowledged: true });
   expect(state.writes).toHaveLength(1);
+});
+
+const timed = {
+  start: { dateTime: "2029-02-01T10:00:00+05:30", timeZone: "Asia/Kolkata" },
+  end: { dateTime: "2029-02-01T11:00:00+05:30", timeZone: "Asia/Kolkata" },
+};
+const schedule = [
+  ["title", "uid", "location", "start", "end"],
+  ["Hike", "one", "Lake", "2029-02-03T11:30:00+05:30", "2029-02-03T13:00:00+05:30"],
+];
+it("patches a UID-bound rename, interval and location together and verifies equivalent offsets", async () => {
+  const { review, state } = await setup(timed, schedule);
+  const { auth, act, enable } = await review(["location", "start", "end", "title"]);
+  expect(auth).toMatchObject({
+    uid: "one",
+    changes: [
+      { name: "title", from: "Walk", to: "Hike" },
+      { name: "start", from: "2029-02-01T04:30:00.000Z", to: "2029-02-03T06:00:00.000Z" },
+      { name: "end", from: "2029-02-01T05:30:00.000Z", to: "2029-02-03T07:30:00.000Z" },
+      { name: "location", from: "East", to: "Lake" },
+    ],
+  });
+  await enable();
+  state.observed = { start: { dateTime: "2029-02-03T11:30:00+05:30" } };
+  expect(await act("approve")).toMatchObject({ status: "verified" });
+  expect(state.writes).toHaveLength(1);
+  expect(JSON.parse(String(state.writes[0]?.body))).toEqual({
+    summary: "Hike",
+    location: "Lake",
+    start: { dateTime: "2029-02-03T06:00:00.000Z", timeZone: "Asia/Kolkata" },
+    end: { dateTime: "2029-02-03T07:30:00.000Z", timeZone: "Asia/Kolkata" },
+    extendedProperties: { private: { echoCalendarOperation: auth.operation } },
+  });
+  state.observed = { summary: "Wrong" };
+  expect(await act("verify")).toMatchObject({ status: "different" });
+  state.observed = { end: timed.end };
+  expect(await act("verify")).toMatchObject({ status: "unknown" });
+  state.observed = { end: { dateTime: "2029-02-03T09:00:00Z" } };
+  expect(await act("verify")).toMatchObject({ status: "different" });
+  expect(state.writes).toHaveLength(1);
+});
+it("only changes the reviewed title even when other fields conflict", async () => {
+  const { review, state } = await setup({ ...timed, location: undefined }, schedule);
+  const { auth, act, enable } = await review(["title"]);
+  await enable();
+  await expect(act("approve", { fields: ["title", "start", "end"] })).rejects.toThrow();
+  expect(await act("approve")).toMatchObject({ status: "verified" });
+  expect(JSON.parse(String(state.writes[0]?.body))).toEqual({
+    summary: "Hike",
+    extendedProperties: { private: { echoCalendarOperation: auth.operation } },
+  });
+});
+it("moves a unique all-day event with exclusive dates and no location", async () => {
+  const { review, state } = await setup({ location: undefined }, [
+    ["title", "start", "end"],
+    ["Walk", "2029-02-02", "2029-02-04"],
+  ]);
+  const { act, enable } = await review(["start", "end"]);
+  await enable();
+  expect(await act("approve")).toMatchObject({ status: "verified" });
+  expect(JSON.parse(String(state.writes[0]?.body))).toMatchObject({
+    start: { date: "2029-02-02" },
+    end: { date: "2029-02-04" },
+  });
+});
+it("verifies the unchanged endpoint of a duration change", async () => {
+  const { review, state } = await setup(timed, [
+    ["title", "start", "end"],
+    ["Walk", "2029-02-01T04:30:00Z", "2029-02-01T06:30:00Z"],
+  ]);
+  const { act, enable } = await review(["start", "end"]);
+  await enable();
+  state.observed = { start: { dateTime: "2029-02-01T05:00:00Z" } };
+  expect(await act("approve")).toMatchObject({ status: "different" });
+});
+it.each([
+  { fields: ["title"], values: [["title"], ["Hike"]] },
+  {
+    fields: ["title"],
+    values: [
+      ["uid", "title"],
+      ["two", "Hike"],
+    ],
+  },
+  {
+    fields: ["title"],
+    values: [
+      ["uid", "title"],
+      ["one", "Hike"],
+      ["one", "Camp"],
+    ],
+  },
+  {
+    fields: ["start", "end"],
+    values: [
+      ["title", "start"],
+      ["Walk", "2029-02-01"],
+    ],
+  },
+  { fields: ["start", "end"], values: schedule },
+  {
+    fields: ["start"],
+    values: [
+      ["title", "start", "end"],
+      ["Walk", "2029-02-01", "2029-02-03"],
+    ],
+  },
+  { fields: ["status"], values: schedule },
+  { fields: ["location", "location"], values: schedule },
+  {
+    fields: ["location"],
+    values: [
+      ["title", "start", "location"],
+      ["Walk", "2029-02-02", "Park"],
+    ],
+  },
+])("refuses unbound, incomplete or unsafe changes %o", async ({ fields, values }) => {
+  const { review, state } = await setup({}, values);
+  await expect(review(fields)).rejects.toThrow();
+  expect(state.writes).toHaveLength(0);
 });

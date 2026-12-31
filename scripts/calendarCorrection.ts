@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { compareSchedules, type Entry } from "../apps/organizer/src/schedule.ts";
+import { calendarEdits, type Editable, editable } from "../apps/organizer/src/calendarEdits.ts";
+import { compareSchedules, type Entry, entry } from "../apps/organizer/src/schedule.ts";
 
 export type SourceRead = {
   session: string;
@@ -15,7 +16,11 @@ type Access = {
   forget: (slot: string) => void;
   token: (slot: string) => string | undefined;
 };
+const boundary = z.object({ timeZone: z.string().max(128).optional() });
 const eligible = z.object({
+  start: boundary,
+  end: boundary,
+  endTimeUnspecified: z.literal(false).optional(),
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,1024}$/),
   etag: z.string().regex(/^"[a-zA-Z0-9_-]{1,128}"$/),
   organizer: z.object({ self: z.literal(true) }),
@@ -28,13 +33,12 @@ const eligible = z.object({
   recurringEventId: z.never().optional(),
 });
 function evidence(source: SourceRead, data: Snapshot) {
-  const targets = new Map<string, { id: string; etag: string }>();
+  const targets = new Map<string, z.infer<typeof eligible>>();
   if (source.service === "calendar" && source.id.toLowerCase() !== "primary" && !data.skipped)
     data.items.forEach((raw, i) => {
       const parsed = eligible.safeParse(raw);
       const row = data.rows[i];
-      if (parsed.success && row?.start && row.end && row.location)
-        targets.set(row.evidence, { id: parsed.data.id, etag: parsed.data.etag });
+      if (parsed.success && row?.start && row.end) targets.set(row.evidence, parsed.data);
     });
   return { source, targets, rows: data.rows, expires: Date.now() + 600000 };
 }
@@ -46,6 +50,7 @@ const operations = new Map<
     sheet: Evidence;
     calendar: Evidence;
     index: number;
+    fields: Editable[];
     expires: number;
     started: boolean;
     sent: boolean;
@@ -86,34 +91,39 @@ export function capture(source: SourceRead, data: Snapshot) {
     proof: { id, kind: source.service, eligible: [...snapshot.targets.keys()] },
   };
 }
-function change(sheet: Evidence, calendar: Evidence, index: number) {
-  const finding = compareSchedules(sheet.rows, calendar.rows, ["location"])[index];
-  const row = finding?.expected;
+function change(sheet: Evidence, calendar: Evidence, index: number, fields: Editable[]) {
+  const finding = compareSchedules(sheet.rows, calendar.rows, fields)[index];
   const event = finding?.observed;
   const target = event && calendar.targets.get(event.evidence);
-  if (
-    !row?.location ||
-    !event?.location ||
-    !event.uid ||
-    !target ||
-    finding?.fields[0]?.result !== "conflict" ||
-    (row.status && row.status !== "confirmed") ||
-    (row.start && row.start !== event.start) ||
-    (row.end && row.end !== event.end)
-  )
+  if (!finding || !event?.uid || !target) throw Error();
+  const changes = calendarEdits(finding);
+  if (changes.length !== fields.length || !changes.every((c) => fields.includes(c.name)))
     throw Error();
   return {
-    ...target,
+    id: target.id,
+    etag: target.etag,
     uid: event.uid,
     title: event.title,
     start: event.start,
     end: event.end,
-    from: event.location,
-    to: row.location,
-    row: row.evidence,
+    row: finding.expected.evidence,
+    changes,
+    zones: { start: target.start.timeZone, end: target.end.timeZone },
   };
 }
 type Change = ReturnType<typeof change>;
+function patch(target: Change, operation: string) {
+  const body: Record<string, unknown> = {
+    extendedProperties: { private: { echoCalendarOperation: operation } },
+  };
+  for (const { name, to } of target.changes) {
+    if (name === "start" || name === "end") {
+      body[name] =
+        to.length === 10 ? { date: to } : { dateTime: to, timeZone: target.zones[name] };
+    } else body[name === "title" ? "summary" : "location"] = to;
+  }
+  return body;
+}
 const key = z.uuidv4();
 const request = z.union([
   z.strictObject({
@@ -121,6 +131,11 @@ const request = z.union([
     action: z.literal("review"),
     sheet: key,
     calendar: key,
+    fields: z
+      .array(editable)
+      .min(1)
+      .max(4)
+      .refine((fields) => new Set(fields).size === fields.length),
     index: z.int().min(0).max(99),
   }),
   z.strictObject({
@@ -144,7 +159,10 @@ async function readBack(
   signal: AbortSignal,
 ) {
   const url = eventUrl(calendar, target);
-  url.searchParams.set("fields", "id,iCalUID,location,status,extendedProperties/private");
+  url.searchParams.set(
+    "fields",
+    "id,iCalUID,summary,start,end,location,status,extendedProperties/private",
+  );
   const response = await fetch(url, {
     headers: { Authorization: "Bearer " + token },
     redirect: "error",
@@ -158,19 +176,36 @@ async function readBack(
     if (size > 131072) throw Error();
     buffer.push(chunk);
   }
-  return z
+  const when = z.union([
+    z.object({ date: z.iso.date(), dateTime: z.never().optional() }).transform((v) => v.date),
+    z
+      .object({ dateTime: z.iso.datetime({ offset: true }), date: z.never().optional() })
+      .transform((v) => v.dateTime),
+  ]);
+  const event = z
     .object({
       id: z.literal(target.id),
+      summary: z.string(),
+      start: when,
+      end: when,
       iCalUID: z.literal(target.uid),
       status: z.literal("confirmed"),
       location: z.string().max(300).optional(),
       extendedProperties: z
         .object({
-          private: z.object({ echoLocationOperation: z.string().optional() }).optional(),
+          private: z.object({ echoCalendarOperation: z.string().optional() }).optional(),
         })
         .optional(),
     })
     .parse(JSON.parse(Buffer.concat(buffer).toString("utf8")));
+  const observed = entry.parse({
+    title: event.summary,
+    location: event.location,
+    start: event.start,
+    end: event.end,
+    evidence: "Calendar readback",
+  });
+  return { observed, marker: event.extendedProperties?.private?.echoCalendarOperation };
 }
 
 export async function correct(input: unknown, signal: AbortSignal, access: Access) {
@@ -190,7 +225,7 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       operations.size >= 32
     )
       throw Error();
-    const target = change(sheet, calendar, req.index);
+    const target = change(sheet, calendar, req.index, req.fields);
     const operation = randomUUID();
     const expires = Date.now() + 180000;
     const auth = await access.authorize(operation, expires);
@@ -202,6 +237,7 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       sheet,
       calendar,
       index: req.index,
+      fields: req.fields,
       expires,
       started: false,
       sent: false,
@@ -214,8 +250,8 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       title: target.title,
       start: target.start,
       end: target.end,
-      from: target.from,
-      to: target.to,
+      changes: target.changes,
+      uid: target.uid,
       row: target.row,
       event: target.id,
       sheet: sheet.source.id,
@@ -232,7 +268,7 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
     return { cancelled: true };
   }
   const { sheet, calendar, index } = op;
-  const target = change(sheet, calendar, index);
+  const target = change(sheet, calendar, index, op.fields);
   const current = () =>
     operations.get(operation) === op &&
     !!access.token(session + "/sheet") &&
@@ -250,7 +286,7 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
     access.forget(operation);
     try {
       const fresh = await access.read(calendar.source, signal);
-      const next = change(sheet, evidence(calendar.source, fresh), index);
+      const next = change(sheet, evidence(calendar.source, fresh), index, op.fields);
       if (JSON.stringify(next) !== JSON.stringify(target)) throw Error();
       await checkSheet();
       if (!current() || op.expires <= Date.now()) throw Error();
@@ -271,10 +307,7 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
           "Content-Type": "application/json",
           "If-Match": target.etag,
         },
-        body: JSON.stringify({
-          location: target.to,
-          extendedProperties: { private: { echoLocationOperation: operation } },
-        }),
+        body: JSON.stringify(patch(target, operation)),
       });
       op.acknowledged = res.ok;
       await res.body?.cancel();
@@ -292,13 +325,16 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       checkSheet(),
     ]);
     if (!current()) throw Error();
-    const matches = event.location === target.to;
-    const attributed = event.extendedProperties?.private?.echoLocationOperation === operation;
+    const matches = target.changes.every((c) => event.observed[c.name] === c.to);
+    const attributed = event.marker === operation;
     return {
       status: matches ? (attributed ? "verified" : "observed") : "different",
       acknowledged: op.acknowledged,
       at: Date.now(),
-      location: event.location,
+      observations: target.changes.map(({ name }) => ({
+        name,
+        value: event.observed[name] ?? null,
+      })),
     };
   } catch {
     return { status: "unknown", acknowledged: op.acknowledged };
