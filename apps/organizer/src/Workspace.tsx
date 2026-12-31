@@ -10,7 +10,7 @@ import { evaluate, maxAge, propose, type Row, type Scope } from "./decision";
 import { Events } from "./Events";
 import { History, remember } from "./History";
 import { InvestigationView } from "./InvestigationView";
-import { type Investigation, investigate } from "./investigate";
+import { type Investigation, investigate, type PlanEdit } from "./investigate";
 import { Publishers, RoomChange } from "./Management";
 import { venue } from "./networks";
 import { onDevice, type Provider } from "./provider";
@@ -157,6 +157,7 @@ type Prompt = {
   scope: Scope | "capabilities";
   goal: ApprovedSession;
   answer: (allow: boolean) => void;
+  edit?: PlanEdit;
 };
 
 function Consent({
@@ -169,6 +170,8 @@ function Consent({
   plan: string[] | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [selection, setSelection] = useState(plan ?? []);
+  const [editing, setEditing] = useState(false);
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -178,43 +181,118 @@ function Consent({
     <dialog ref={dialog} aria-labelledby="consent-title" onCancel={() => prompt.answer(false)}>
       <h2 id="consent-title">Allow Echo to contact the venue once?</h2>
       {plan && (
-        <p>Model plan · {plan.join(", ")}. Only this next read needs your permission.</p>
+        <p>Planned sources · {plan.join(", ")}. Only this next read needs your permission.</p>
       )}
-      <p>
-        {prompt.direct ? "Direct check of" : "Check"}{" "}
-        {prompt.scope === "capabilities"
-          ? "publisher capabilities"
-          : prompt.scope === "both"
-            ? "the public venue page and calendar"
-            : prompt.scope === "page"
-              ? "the public page"
-              : "the public calendar"}{" "}
-        for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
-      </p>
-      <p>
-        <strong>Demo venue · {partner.label}</strong> · <code>{partner.origin}</code>
-      </p>
-      <p>
-        Echo will request the agent manifest, the {sites.network} network, room catalog, release
-        deadlines
-        {prompt.scope === "both"
-          ? ", attendee page and " + sites.calendar.slice(1)
-          : prompt.scope === "page"
-            ? " and attendee page"
-            : prompt.scope === "calendar"
-              ? " and " + sites.calendar.slice(1)
-              : ""}{" "}
-        for this demo. Requests include the public demo ID, without your question, organizer
-        record or credentials.
-      </p>
-      <div className={styles.actions}>
-        <button type="button" onClick={() => prompt.answer(false)}>
-          Decline
+      {prompt.edit?.alternative && (
+        <p role="status">
+          <strong>Check the scope.</strong>{" "}
+          {prompt.edit.alternative.length
+            ? "A second interpretation suggested " + prompt.edit.alternative.join(", ") + "."
+            : "A second interpretation did not suggest a publication check."}{" "}
+          Edit the plan if needed.
+        </p>
+      )}
+      {prompt.edit && !editing && (
+        <button type="button" className={styles.settings} onClick={() => setEditing(true)}>
+          Edit planned sources
         </button>
-        <button type="button" className={styles.primary} onClick={() => prompt.answer(true)}>
-          Allow once
-        </button>
-      </div>
+      )}
+      {editing && prompt.edit ? (
+        <>
+          <fieldset>
+            <legend>Sources for this check</legend>
+            {prompt.edit.alternative?.length ? (
+              <button
+                type="button"
+                className={styles.settings}
+                onClick={() => setSelection(prompt.edit?.alternative ?? [])}
+              >
+                Select alternative
+              </button>
+            ) : null}
+            {prompt.edit.available.map((name) => (
+              <p key={name}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selection.includes(name)}
+                    onChange={(e) =>
+                      setSelection(
+                        e.target.checked
+                          ? [...selection, name]
+                          : selection.filter((s) => s !== name),
+                      )
+                    }
+                  />{" "}
+                  {name}
+                </label>
+              </p>
+            ))}
+          </fieldset>
+          <p>
+            Echo will ask the model to choose from these sources. Each read still needs
+            permission.
+          </p>
+          <div className={styles.actions}>
+            <button type="button" onClick={() => setEditing(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={!selection.length}
+              onClick={() => {
+                prompt.edit?.change(selection);
+                prompt.answer(false);
+              }}
+            >
+              Replan
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            {prompt.direct ? "Direct check of" : "Check"}{" "}
+            {prompt.scope === "capabilities"
+              ? "publisher capabilities"
+              : prompt.scope === "both"
+                ? "the public venue page and calendar"
+                : prompt.scope === "page"
+                  ? "the public page"
+                  : "the public calendar"}{" "}
+            for {prompt.goal.title} against room <code>{prompt.goal.room}</code>.
+          </p>
+          <p>
+            <strong>Demo venue · {partner.label}</strong> · <code>{partner.origin}</code>
+          </p>
+          <p>
+            Echo will request the agent manifest, the {sites.network} network, room catalog,
+            release deadlines
+            {prompt.scope === "both"
+              ? ", attendee page and " + sites.calendar.slice(1)
+              : prompt.scope === "page"
+                ? " and attendee page"
+                : prompt.scope === "calendar"
+                  ? " and " + sites.calendar.slice(1)
+                  : ""}{" "}
+            for this demo. Requests include the public demo ID, without your question, organizer
+            record or credentials.
+          </p>
+          <div className={styles.actions}>
+            <button type="button" onClick={() => prompt.answer(false)}>
+              Decline
+            </button>
+            <button
+              type="button"
+              className={styles.primary}
+              onClick={() => prompt.answer(true)}
+            >
+              Allow once
+            </button>
+          </div>
+        </>
+      )}
     </dialog>
   );
 }
@@ -295,6 +373,7 @@ function SessionView({
       goal: ApprovedSession,
       signal: AbortSignal,
       direct: boolean,
+      edit?: PlanEdit,
     ) {
       return new Promise<boolean>((resolve) => {
         const answer = (allow: boolean) => {
@@ -305,7 +384,7 @@ function SessionView({
         const cancel = () => answer(false);
         if (signal.aborted) return cancel();
         signal.addEventListener("abort", cancel, { once: true });
-        setPrompt({ goal, answer, scope, direct, partner: p });
+        setPrompt({ goal, answer, scope, direct, partner: p, ...(edit ? { edit } : {}) });
       });
     }
     if (plan && visitor?.planning) {
@@ -319,7 +398,8 @@ function SessionView({
         partner,
         signal: controller.signal,
         allowReview,
-        ask: (p, scope, goal, signal) => ask(p, scope, goal, signal, scope === "page"),
+        ask: (p, scope, goal, signal, edit) =>
+          ask(p, scope, goal, signal, scope === "page", edit),
         update: (progress) => {
           checked = progress.approval;
           setRun(progress);

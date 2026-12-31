@@ -7,17 +7,23 @@ import { directCheck } from "./direct";
 import { remember, saved } from "./History";
 import { journal, latestDecision } from "./journal";
 import { loadNetwork } from "./networks";
-import { choose, type Step, type Tools } from "./planner";
-import type { Provider } from "./provider";
+import { type Action, choose, type Step, type Tools } from "./planner";
+import { onDevice, type Provider } from "./provider";
 import type { ApprovedSession } from "./session";
 import { readPolicy, release } from "./sources";
 import { CheckError } from "./transport";
 
+export type PlanEdit = {
+  available: string[];
+  alternative?: string[];
+  change: (selection: string[]) => void;
+};
 type Access = (
   partner: Partner,
   scope: Scope | "capabilities",
   goal: ApprovedSession,
   signal: AbortSignal,
+  edit?: PlanEdit,
 ) => Promise<boolean>;
 type Finding = { partner: Partner; evidence: Evidence; saved: boolean };
 export type Investigation = {
@@ -91,6 +97,8 @@ export async function investigate(input: {
   };
   const steps: Step[] = [];
   let plan: Set<string> | undefined;
+  let alternative: string[] | undefined;
+  let editableSources: string[] | undefined;
   const attempts = new Map<string, number>();
   const refused = new Set<Partner>();
   const blocked = new Set<Partner>();
@@ -201,11 +209,24 @@ export async function investigate(input: {
   async function verify(p: Partner, scope: Channel, target: string) {
     signal.throwIfAborted();
     const tries = attempts.get(target) ?? 0;
+    const options = editableSources;
+    editableSources = undefined;
+    let revised: string[] | undefined;
+    const edit = options
+      ? {
+          available: options,
+          ...(alternative ? { alternative } : {}),
+          change: (next: string[]) => {
+            revised = next;
+          },
+        }
+      : undefined;
     attempts.set(target, tries + 1);
     const permit = (approval: ApprovedSession, inner: AbortSignal) =>
       budget.decide(async () => {
         event("Permission requested · " + p.label + " · " + scope);
-        const allowed = await ask(p, scope, approval, inner);
+        const allowed = await ask(p, scope, approval, inner, edit);
+        if (revised) return false;
         if (!allowed) refused.add(p);
         event(p.label + (allowed ? " · allowed once" : " · declined"));
         return allowed;
@@ -222,6 +243,15 @@ export async function investigate(input: {
           }))
         : await checkRoom("Check publications.", permit, signal, null, demo, false, p, scope);
     signal.throwIfAborted();
+    if (revised) {
+      if (!revised.length || !revised.every((name) => options?.includes(name)))
+        throw new CheckError("Invalid source selection.");
+      plan = new Set(revised);
+      attempts.delete(target);
+      run.plan = [...plan];
+      event("Organizer revised sources · " + run.plan.join(", "));
+      return { status: "cancelled before contact", revisedPlan: run.plan };
+    }
     if (outcome.kind !== "observed") {
       event(p.label + " · " + (outcome.kind === "declined" ? "no access" : "read unavailable"));
       return { status: outcome.kind };
@@ -290,15 +320,37 @@ export async function investigate(input: {
         return;
       }
       if (tool === "plan_reads") {
-        plan = new Set(
+        editableSources = [...reads.keys()];
+        const expand = (proposal: Action) =>
           [...reads]
             .filter(
               ([, r]) =>
-                (target === "all" || target === r.partner.label) &&
-                (action.channel === "both" || action.channel === r.scope),
+                (proposal.target === "all" || proposal.target === r.partner.label) &&
+                (proposal.channel === "both" || proposal.channel === r.scope),
             )
-            .map(([name]) => name),
-        );
+            .map(([name]) => name);
+        plan = new Set(expand(action));
+        if (!steps.length && !prior.length && onDevice(provider)) {
+          run.calls++;
+          event("Checking the proposed scope with a second local model call");
+          const check = await choose(
+            provider,
+            goal,
+            context,
+            [],
+            tools,
+            signal,
+            partner.label,
+            undefined,
+            true,
+          );
+          signal.throwIfAborted();
+          const other = check.tool === "plan_reads" ? expand(check) : [];
+          if (other.length !== plan.size || other.some((name) => !plan?.has(name))) {
+            alternative = other;
+            event("Different interpretations · review the source selection");
+          } else event("Both interpretations selected the same sources");
+        }
         if (!plan.size) throw new CheckError("No available sources.");
         run.plan = [...plan];
         steps.push({ ...action, result: { planned: run.plan } });

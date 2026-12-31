@@ -228,3 +228,68 @@ test("a follow-up explains the last alias using the observed room and a renewed 
   ).toBeVisible();
   expect(peers).toHaveLength(reads);
 });
+
+test("replans a corrected scope without contacting the original publisher", async ({
+  page,
+}) => {
+  const { requests, peers } = await plan(page, [
+    "plan_reads:Northbridge:calendar",
+    "read_publication:Northbridge calendar",
+    "read_publication:Riverside page",
+    "finish",
+  ]);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Edit planned sources").click();
+  await dialog.getByLabel("Northbridge calendar").uncheck();
+  await expect(dialog.getByText("Replan")).toBeDisabled();
+  await dialog.getByLabel("Riverside page").check();
+  await dialog.getByText("Replan").click();
+  await expect(dialog).toContainText("Demo venue · Riverside");
+  await expect(dialog).not.toContainText("Northbridge");
+  expect(peers).toEqual([]);
+  expect(requests[2]).toContain("revisedPlan");
+  await dialog.getByText("Allow once").click();
+  await done(page);
+  expect(peers.length).toBeGreaterThan(0);
+  expect(peers.every((url) => url.startsWith(partners[1].origin))).toBe(true);
+  await expect(page.getByText("Matches", { exact: true })).toBeVisible();
+});
+
+test("a conflicting local interpretation remains advisory until the organizer replans", async ({
+  page,
+}) => {
+  const actions = [
+    { tool: "plan_reads", target: "Northbridge", channel: "calendar" },
+    { tool: "plan_reads", target: "Riverside", channel: "page" },
+    { tool: "read_publication", target: "Northbridge calendar" },
+    { tool: "read_publication", target: "Riverside page" },
+    { tool: "finish" },
+  ];
+  const peers: string[] = [];
+  page.on("request", (r) => {
+    if (partners.some((p) => r.url().startsWith(p.origin))) peers.push(r.url());
+  });
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    }),
+  );
+  await page.goto("/");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Model settings");
+  await click("Use second local model");
+  const input = page.getByLabel("Ask Echo about this check");
+  await input.fill("Check one listing");
+  await input.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status")).toContainText("Riverside page");
+  await click("Edit planned sources");
+  await click("Select alternative");
+  await click("Replan");
+  await expect(dialog).toContainText("Demo venue · Riverside");
+  expect(peers).toEqual([]);
+  await click("Decline");
+  await done(page);
+  expect(peers).toEqual([]);
+});
