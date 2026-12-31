@@ -1,6 +1,13 @@
 import { type Report, summary } from "./agent";
+import { CalendarCorrection, type Receipt } from "./CalendarCorrection";
 import css from "./Investigations.module.css";
-export function Findings({ report }: { report: Report }) {
+export function Findings({
+  report,
+  finish,
+}: {
+  report: Report;
+  finish?: ((receipt: Receipt) => void) | undefined;
+}) {
   const counts = report.results.map(summary);
   const conflicts = counts.reduce((n, r) => n + r.conflicts, 0);
   const unknown = counts.reduce((n, r) => n + r.unknown, 0);
@@ -77,6 +84,23 @@ export function Findings({ report }: { report: Report }) {
                         <strong>{result}</strong>
                       </div>
                     ))}
+                    {finish &&
+                      !report.interrupted &&
+                      report.reference.proof?.kind === "sheet" &&
+                      result.proof?.kind === "calendar" &&
+                      observed &&
+                      result.proof.eligible.includes(observed.evidence) &&
+                      (!expected.status || expected.status === "confirmed") &&
+                      (!expected.start || expected.start === observed.start) &&
+                      (!expected.end || expected.end === observed.end) &&
+                      fields.some((f) => f.name === "location" && f.result === "conflict") && (
+                        <CalendarCorrection
+                          sheet={report.reference.proof.id}
+                          calendar={result.proof.id}
+                          index={report.reference.rows.indexOf(expected)}
+                          finish={finish}
+                        />
+                      )}
                     {report.draft && fields.some((f) => f.result === "conflict") && (
                       <div className={css.draft}>
                         <b>Correction draft · unsent</b>

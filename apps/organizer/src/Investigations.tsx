@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Approval } from "../../publication";
 import { investigateSources, modelDecider, type Plan, type Report, type Source } from "./agent";
+import { CorrectionReceipt, type Receipt } from "./CalendarCorrection";
 import { initial, type Spec, source } from "./connections";
 import { Findings } from "./Findings";
 import css from "./Investigations.module.css";
@@ -121,6 +122,7 @@ export default function Investigations({
 }) {
   const [items, setItems] = useState<Spec[]>([initial("workspace"), initial("web")]);
   const [goal, setGoal] = useState("");
+  const [receipt, setReceipt] = useState<Receipt>();
   const [report, setReport] = useState<Report>();
   const [permission, setPermission] = useState<Permission>();
   const [activity, log] = useState<string[]>([]);
@@ -130,6 +132,7 @@ export default function Investigations({
   const current = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => current.current?.abort(), []);
   function clear() {
+    setReceipt(undefined);
     setReport(undefined);
     log([]);
     setError("");
@@ -199,6 +202,7 @@ export default function Investigations({
           }),
       });
       if (!signal.aborted) {
+        setReceipt(undefined);
         setReport(result);
         if (!manual) setGoal("");
       }
@@ -283,7 +287,13 @@ export default function Investigations({
             </p>
             <p>
               Only your goal, source types and aggregate counts reach the model. Keep private
-              details out of the goal. Source details stay in this view until you leave.
+              details out of the goal. The local connector keeps Google evidence in memory for
+              short-lived reviews.
+            </p>
+            <p>
+              To correct a location, use Google Sheets as the reference and an explicit Google
+              Calendar ID. Echo offers a separate review for confirmed, standalone events you
+              organize without guests. Monitoring and model calls cannot edit events.
             </p>
           </details>
         </div>
@@ -374,8 +384,28 @@ export default function Investigations({
               Showing the previous report. These results were not refreshed.
             </p>
           )}
-          <Findings report={report} />
+          <Findings
+            key={report.checked}
+            report={report}
+            finish={
+              watching || error
+                ? undefined
+                : (value) => {
+                    setReceipt(value);
+                    setReport(undefined);
+                    log([]);
+                  }
+            }
+          />
         </>
+      )}
+      {receipt && !busy && (
+        <CorrectionReceipt
+          receipt={receipt}
+          update={(next) =>
+            setReceipt((current) => (current?.operation === next.operation ? next : current))
+          }
+        />
       )}
       {permission && <Consent request={permission} />}
     </div>

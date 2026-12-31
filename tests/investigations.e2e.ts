@@ -363,3 +363,100 @@ test("manual recovery after a failed model request uses only the selected data",
   expect(urls).toEqual(["https://events.example/tour"]);
   expect(model).toBe(1);
 });
+
+test("requires explicit Calendar approval and offers read-only recovery", async ({ page }) => {
+  const sheet = crypto.randomUUID(),
+    calendar = crypto.randomUUID();
+  let operation = crypto.randomUUID();
+  const calls: string[] = [];
+  const calendarId = "f".repeat(64) + "@calendar.example";
+  await page.route("http://127.0.0.1:5176/google", (route) => {
+    const req = route.request().postDataJSON();
+    calls.push(req.action);
+    const respond = (json: unknown) =>
+      route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json });
+    if (req.action === "read") {
+      const reference = req.service === "sheet";
+      return respond({
+        rows: [
+          {
+            title: "North walk",
+            evidence: reference ? "Row 2" : "Calendar event 1",
+            location: reference ? "Lake" : "Park",
+          },
+        ],
+        skipped: 0,
+        proof: {
+          id: reference ? crypto.randomUUID() : calendar,
+          kind: req.service,
+          eligible: reference ? [] : ["Calendar event 1"],
+        },
+      });
+    }
+    if (req.action === "review") {
+      expect(req.calendar).toBe(calendar);
+      expect(req.index).toBe(0);
+      operation = crypto.randomUUID();
+      return respond({
+        operation,
+        expires: Date.now() + 180000,
+        url: "https://accounts.google.com/",
+        title: "North walk",
+        event: "event001",
+        calendar: calendarId,
+        sheet,
+        range: "Sessions!A1:B3",
+        row: "Row 2",
+        from: "Park",
+        to: "Lake",
+        start: "2029-01-01",
+        end: "2029-01-02",
+      });
+    }
+    expect(req.operation).toBe(operation);
+    if (req.action === "ready") return respond({ ready: true });
+    if (req.action === "cancel") return respond({ cancelled: true });
+    if (req.action === "approve") return respond({ status: "unknown", acknowledged: true });
+    expect(req.action).toBe("verify");
+    return respond({
+      status: "verified",
+      acknowledged: true,
+      at: Date.now(),
+      location: "Lake",
+    });
+  });
+  await page.goto("/#investigate");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByRole("combobox", { name: "Reference", exact: true }).selectOption("sheet");
+  await page.getByLabel("Spreadsheet ID or Google Sheets link").fill(sheet);
+  await page.getByLabel("Range with headers").fill("Sessions!A1:B3");
+  await page
+    .getByRole("combobox", { name: "Publication 1", exact: true })
+    .selectOption("google");
+  await page.getByLabel("Calendar ID", { exact: true }).fill(calendarId);
+  await button("Check without a model").click();
+  await page.getByRole("checkbox", { name: /Calendar 1/ }).check();
+  await page.getByRole("checkbox", { name: "location" }).check();
+  await button("Allow this plan").click();
+  await button("Review Calendar correction").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Park → Lake");
+  await expect(dialog).toContainText(calendarId);
+  await expect(button("Approve and update location")).toHaveCount(0);
+  await button("Cancel").click();
+  await expect.poll(() => calls.at(-1)).toBe("cancel");
+  await button("Review Calendar correction").click();
+  await button("Check edit permission").click();
+  await expect(dialog).toContainText("No edit sent yet");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(calls).not.toContain("approve");
+  await button("Approve and update location").click();
+  await expect(page.getByRole("status")).toContainText("Verification incomplete");
+  await button("Verify again without editing").click();
+  await expect(page.getByRole("status")).toContainText("Verified in Google Calendar");
+  await expect(page.getByText("1 field conflict")).toHaveCount(0);
+  expect(calls.filter((c) => c === "approve")).toHaveLength(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+});

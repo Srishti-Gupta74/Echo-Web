@@ -126,3 +126,258 @@ it("reads a complete window across pages, rejects token loops and clears expired
     connected: false,
   });
 });
+
+async function setup(overrides: Record<string, unknown> = {}) {
+  vi.stubEnv("ECHO_GOOGLE_CLIENT", "fixture");
+  const session = crypto.randomUUID();
+  const signal = new AbortController().signal;
+  const run = (body: object) => google({ session, ...body }, signal);
+  const calendar = "team@calendar.example";
+  const event = {
+    id: "event001",
+    etag: '"v1"',
+    summary: "Walk",
+    iCalUID: "one",
+    start: { date: "2029-01-01" },
+    end: { date: "2029-01-02" },
+    status: "confirmed",
+    eventType: "default",
+    organizer: { self: true },
+    location: "East",
+    ...overrides,
+  };
+  const state = {
+    scope: "",
+    role: "owner",
+    values: [
+      ["title", "location"],
+      ["Walk", "West"],
+    ],
+    items: [event],
+    status: 200,
+    lose: false,
+    marker: true,
+    unavailable: false,
+    writes: [] as RequestInit[],
+    checks: 0,
+    reads: 0,
+  };
+  const send = vi.fn(async (input: URL | string, init: RequestInit) => {
+    const url = new URL(input);
+    const headers = new Headers(init.headers);
+    if (url.hostname === "oauth2.googleapis.com")
+      return Response.json({
+        scope: state.scope,
+        access_token: state.scope.split(".").at(-1),
+        expires_in: 600,
+      });
+    if (url.hostname === "sheets.googleapis.com") {
+      state.reads++;
+      return Response.json({ values: state.values });
+    }
+    if (url.pathname.endsWith("/events"))
+      return Response.json({ items: state.items, accessRole: state.role });
+    if (
+      url.pathname !==
+      "/calendar/v3/calendars/" + encodeURIComponent(calendar) + "/events/" + event.id
+    )
+      throw Error();
+    if (init.method === "PATCH") {
+      state.writes.push(init);
+      if (headers.get("If-Match") !== event.etag) return new Response(null, { status: 412 });
+      if (state.status !== 200) return new Response(null, { status: state.status });
+      const body = JSON.parse(String(init.body));
+      Object.assign(event, {
+        location: body.location,
+        etag: '"v2"',
+        extendedProperties: state.marker ? body.extendedProperties : undefined,
+      });
+      if (state.lose) throw Error();
+      return Response.json({ id: event.id });
+    }
+    if (headers.get("Authorization") !== "Bearer readonly") throw Error();
+    state.checks++;
+    return state.unavailable ? new Response(null, { status: 503 }) : Response.json(event);
+  });
+  vi.stubGlobal("fetch", send);
+  async function signIn(auth: unknown, scope?: string) {
+    if (!auth || typeof auth !== "object" || !("url" in auth)) throw Error();
+    const params = new URL(String(auth.url)).searchParams;
+    state.scope = scope ?? params.get("scope") ?? "";
+    return callback(
+      new URL("http://127.0.0.1:5176/callback?code=test&state=" + params.get("state")),
+    );
+  }
+  for (const service of ["sheet", "calendar"])
+    expect(await signIn(await run({ action: "connect", service }))).toBe(true);
+  const sheet = await run({
+    action: "read",
+    service: "sheet",
+    id: "sheet",
+    range: "Sessions!A1:B9",
+  });
+  const published = await run({ action: "read", service: "calendar", id: calendar });
+  async function review() {
+    if (!("proof" in sheet) || !("proof" in published)) throw Error();
+    const auth = await run({
+      action: "review",
+      index: 0,
+      sheet: sheet.proof.id,
+      calendar: published.proof.id,
+    });
+    if (!("operation" in auth)) throw Error();
+    const act = (action: string, extra: object = {}) =>
+      run({ action, operation: auth.operation, ...extra });
+    return { auth, act, enable: () => signIn(auth) };
+  }
+  return { review, state, run, signIn, event, published };
+}
+it("only one of two simultaneous tab approvals can commit the same event version", async () => {
+  const first = await setup();
+  const left = await first.review();
+  expect(await left.enable()).toBe(true);
+  const second = await setup();
+  const right = await second.review();
+  expect(await right.enable()).toBe(true);
+  const results = await Promise.all([left.act("approve"), right.act("approve")]);
+  expect(results).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ status: "verified" }),
+      expect.objectContaining({ status: "stale" }),
+    ]),
+  );
+  expect(second.state.writes).toHaveLength(2);
+});
+it("keeps a shared calendar readable and blocks an edit after access changes", async () => {
+  const { review, run, state } = await setup();
+  const { act, enable } = await review();
+  await enable();
+  state.role = "reader";
+  const shared = await run({ action: "read", service: "calendar", id: "shared" });
+  expect(shared).toHaveProperty("rows");
+  expect(shared).not.toHaveProperty("proof");
+  expect(await act("approve")).toEqual({ status: "blocked" });
+  expect(state.writes).toHaveLength(0);
+});
+it("requires a separate grant and explicit approval, then verifies through the reader", async () => {
+  const { review, state } = await setup();
+  const { act, auth, enable } = await review();
+  expect(auth).toMatchObject({ title: "Walk", from: "East", to: "West", row: "Row 2" });
+  await expect(act("approve")).rejects.toThrow();
+  expect(await enable()).toBe(true);
+  expect(state.scope).toBe("https://www.googleapis.com/auth/calendar.events.owned");
+  expect(await act("ready")).toEqual({ ready: true });
+  await expect(act("approve", { session: crypto.randomUUID() })).rejects.toThrow();
+  await expect(act("approve", { location: "South" })).rejects.toThrow();
+  expect(state.writes).toHaveLength(0);
+  const approval = act("approve");
+  await expect(act("approve")).rejects.toThrow();
+  expect(await approval).toMatchObject({
+    status: "verified",
+    location: "West",
+    acknowledged: true,
+  });
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0]?.headers).toMatchObject({
+    "If-Match": '"v1"',
+    Authorization: "Bearer owned",
+  });
+  expect(JSON.parse(String(state.writes[0]?.body))).toEqual({
+    location: "West",
+    extendedProperties: { private: { echoLocationOperation: auth.operation } },
+  });
+  expect(state.checks).toBe(1);
+  expect(state.reads).toBe(3);
+  expect(await act("ready")).toEqual({ ready: false });
+});
+it.each([
+  { attendees: [{}] },
+  { attendeesOmitted: true },
+  { locked: true },
+  { recurringEventId: "parent" },
+  { organizer: { self: false } },
+  { eventType: "birthday" },
+  { status: "cancelled" },
+  { etag: "*" },
+])("keeps unsafe targets read-only %o", async (override) => {
+  const { published } = await setup(override);
+  expect(published).not.toHaveProperty("proof");
+});
+it.each(["sheet", "version", "ambiguous", "guest"])(
+  "stops when the %s changes during review",
+  async (kind) => {
+    const { review, state, event } = await setup();
+    const { act, enable } = await review();
+    await enable();
+    if (kind === "sheet") state.values[1] = ["Walk", "South"];
+    if (kind === "version") event.etag = '"v2"';
+    if (kind === "ambiguous") state.items.push({ ...event, id: "second", iCalUID: "two" });
+    if (kind === "guest") Object.assign(event, { attendees: [{}] });
+    expect(await act("approve")).toEqual({ status: "blocked" });
+    expect(state.writes).toHaveLength(0);
+  },
+);
+it("invalidates reviews on cancel, missing scope, expiry and disconnect", async () => {
+  const { review, run, signIn, state } = await setup();
+  const cancelled = await review();
+  await cancelled.act("cancel");
+  expect(await cancelled.enable()).toBe(false);
+  const limited = await review();
+  expect(await signIn(limited.auth, "readonly")).toBe(false);
+  await expect(limited.act("approve")).rejects.toThrow();
+  const expired = await review();
+  await expired.enable();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 181000);
+  try {
+    await expect(expired.act("approve")).rejects.toThrow();
+  } finally {
+    clock.mockRestore();
+  }
+  const current = await review();
+  await current.enable();
+  await run({ action: "forget", service: "sheet" });
+  await expect(current.act("approve")).rejects.toThrow();
+  expect(state.writes).toHaveLength(0);
+});
+it.each([
+  [412, "stale"],
+  [403, "denied"],
+  [503, "different"],
+] as const)("never repeats a patch after HTTP %i", async (status, expected) => {
+  const { review, state } = await setup();
+  const { act, enable } = await review();
+  await enable();
+  state.status = status;
+  expect(await act("approve")).toMatchObject({ status: expected });
+  await expect(act("approve")).rejects.toThrow();
+  expect(state.writes).toHaveLength(1);
+});
+it.each([true, false])(
+  "reconciles a lost reply with marker %s without sending a second write",
+  async (marker) => {
+    const { review, state } = await setup();
+    const { act, enable } = await review();
+    await enable();
+    state.marker = marker;
+    state.lose = true;
+    state.unavailable = true;
+    expect(await act("approve")).toEqual({ status: "unknown", acknowledged: false });
+    state.unavailable = false;
+    expect(await act("verify")).toMatchObject({
+      status: marker ? "verified" : "observed",
+      acknowledged: false,
+    });
+    expect(state.writes).toHaveLength(1);
+  },
+);
+it("does not infer verification from a successful write response", async () => {
+  const { review, state } = await setup();
+  const { act, enable } = await review();
+  await enable();
+  state.unavailable = true;
+  expect(await act("approve")).toEqual({ status: "unknown", acknowledged: true });
+  state.unavailable = false;
+  state.values[1] = ["Walk", "Another place"];
+  expect(await act("verify")).toEqual({ status: "unknown", acknowledged: true });
+  expect(state.writes).toHaveLength(1);
+});

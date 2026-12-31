@@ -2,8 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { entry, sheetRows } from "../apps/organizer/src/schedule.ts";
+import { capture, correct, disconnect, type SourceRead } from "./calendarCorrection.ts";
 
 const redirect = "http://127.0.0.1:5176/callback";
+const editScope = "https://www.googleapis.com/auth/calendar.events.owned";
 const scopes = { calendar: "calendar.events.readonly", sheet: "spreadsheets.readonly" };
 const service = z.enum(["calendar", "sheet"]);
 type Service = z.infer<typeof service>;
@@ -16,7 +18,7 @@ const client = z.object({
 });
 const pending = new Map<
   string,
-  { verifier: string; slot: string; expires: number; used?: boolean }
+  { verifier: string; slot: string; edit: boolean; expires: number; used?: boolean }
 >();
 const grants = new Map<string, { token: string; expires: number }>();
 const slotOf = (id: string, kind: Service) => id + "/" + kind;
@@ -52,12 +54,24 @@ export async function callback(url: URL) {
   });
   if (!res.ok) return false;
   const grant = z
-    .object({ access_token: z.string().min(1), expires_in: z.number().positive() })
+    .object({
+      access_token: z.string().min(1),
+      expires_in: z.number().positive(),
+      scope: z.string().optional(),
+    })
     .parse(await res.json());
-  if (!pending.delete(state)) return false;
+  if (
+    !pending.delete(state) ||
+    auth.expires <= Date.now() ||
+    (auth.edit && !grant.scope?.split(" ").includes(editScope))
+  )
+    return false;
   grants.set(auth.slot, {
     token: grant.access_token,
-    expires: Date.now() + 1000 * Math.min(3600, grant.expires_in),
+    expires: Math.min(
+      auth.edit ? auth.expires : Infinity,
+      Date.now() + 1000 * Math.min(3600, grant.expires_in),
+    ),
   });
   return true;
 }
@@ -106,33 +120,66 @@ const request = z.strictObject({
     .optional(),
   range: z.string().trim().min(1).max(100).optional(),
 });
+
+function forget(slot: string) {
+  grants.delete(slot);
+  for (const [state, auth] of pending) if (auth.slot === slot) pending.delete(state);
+}
+async function authorize(slot: string, scope: string, expires: number) {
+  if (pending.size >= 16) throw Error();
+  const { client_id } = await config();
+  const verifier = randomBytes(32).toString("base64url");
+  const state = randomBytes(32).toString("base64url");
+  const params = new URLSearchParams({
+    client_id,
+    state,
+    redirect_uri: redirect,
+    response_type: "code",
+    scope,
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  pending.set(state, { slot, verifier, expires, edit: scope === editScope });
+  return { url: "https://accounts.google.com/o/oauth2/v2/auth?" + params };
+}
 export async function google(input: unknown, signal: AbortSignal) {
   cleanup();
+  if (
+    z
+      .object({ action: z.enum(["review", "ready", "cancel", "approve", "verify"]) })
+      .safeParse(input).success
+  )
+    return correct(input, signal, {
+      authorize: (op, expires) => authorize(op, editScope, expires),
+      forget,
+      token: (slot) => {
+        const grant = grants.get(slot);
+        return grant && Date.now() < grant.expires ? grant.token : undefined;
+      },
+      read,
+    });
   const { session, service, action, id, range } = request.parse(input);
   const slot = slotOf(session, service);
-  const grant = grants.get(slot);
   if (action === "status")
-    return { connected: !!grant, configured: !!process.env.ECHO_GOOGLE_CLIENT };
-  if (action === "forget" || action === "connect") {
-    grants.delete(slot);
-    for (const [state, auth] of pending) if (auth.slot === slot) pending.delete(state);
+    return { connected: grants.has(slot), configured: !!process.env.ECHO_GOOGLE_CLIENT };
+  if (action !== "read") {
+    forget(slot);
+    disconnect(session, forget);
     if (action === "forget") return { connected: false };
-    if (pending.size >= 16) throw Error();
-    const { client_id } = await config();
-    const verifier = randomBytes(32).toString("base64url");
-    const state = randomBytes(32).toString("base64url");
-    const params = new URLSearchParams({
-      client_id,
-      state,
-      redirect_uri: redirect,
-      response_type: "code",
-      scope: "https://www.googleapis.com/auth/" + scopes[service],
-      code_challenge_method: "S256",
-      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-    });
-    pending.set(state, { slot, verifier, expires: Date.now() + 180000 });
-    return { url: "https://accounts.google.com/o/oauth2/v2/auth?" + params };
+    return authorize(
+      slot,
+      "https://www.googleapis.com/auth/" + scopes[service],
+      Date.now() + 180000,
+    );
   }
+  if (!id) throw Error();
+  const source = { session, service, id, range };
+  const snapshot = await read(source, signal);
+  return capture(source, snapshot);
+}
+async function read({ session, service, id, range }: SourceRead, signal: AbortSignal) {
+  const slot = slotOf(session, service);
+  const grant = grants.get(slot);
   if (!grant || !id || id === "." || id === "..") throw Error();
   const resource = encodeURIComponent(id);
   let url: URL;
@@ -157,12 +204,14 @@ export async function google(input: unknown, signal: AbortSignal) {
       maxResults: "250",
       timeMin: new Date().toISOString(),
       timeMax: new Date(Date.now() + 90 * 86400000).toISOString(),
-      fields: "nextPageToken,items(summary,iCalUID,start,end,status,location)",
+      fields:
+        "nextPageToken,accessRole,items(summary,iCalUID,start,end,status,location,id,etag,eventType,organizer(self),attendees(responseStatus),attendeesOmitted,recurringEventId,recurrence,locked)",
     }).toString();
   }
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
   let size = 0;
   const items: unknown[] = [];
+  let owner = true;
   const seen = new Set<string>();
   for (let page = 0; page < 6; page++) {
     deadline.throwIfAborted();
@@ -199,16 +248,19 @@ export async function google(input: unknown, signal: AbortSignal) {
       return {
         rows: sheetRows(z.object({ values: z.unknown() }).parse(data).values, row),
         skipped: 0,
+        items,
       };
     }
     const next = z
       .object({
         items: z.array(z.unknown()).max(250),
+        accessRole: z.string().optional(),
         nextPageToken: z.string().min(1).max(4096).optional(),
       })
       .parse(data);
+    owner &&= next.accessRole === "owner";
     items.push(...next.items);
-    if (!next.nextPageToken) return googleEvents({ items });
+    if (!next.nextPageToken) return { ...googleEvents({ items }), items: owner ? items : [] };
     if (seen.has(next.nextPageToken)) throw Error();
     seen.add(next.nextPageToken);
     url.searchParams.set("pageToken", next.nextPageToken);

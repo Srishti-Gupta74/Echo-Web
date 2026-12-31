@@ -4,7 +4,8 @@ import { onDevice, type Provider } from "./provider";
 import { compareSchedules, type Entry, type Field, type Finding, fieldNames } from "./schedule";
 import { CheckError } from "./transport";
 
-export type Document = { rows: Entry[]; skipped: number };
+export type Proof = { id: string; kind: "calendar" | "sheet"; eligible: string[] };
+export type Document = { rows: Entry[]; skipped: number; proof?: Proof | undefined };
 export type Source = {
   label: string;
   address: string;
@@ -15,6 +16,7 @@ export type Observation = {
   label: string;
   at: number | null;
   findings: Finding[];
+  proof?: Proof;
   skipped: number;
   failure?: string;
 };
@@ -332,7 +334,10 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
       if (action.tool === "finish") {
         const confirmed = await run.reference.read(signal);
         signal.throwIfAborted();
-        if (JSON.stringify(confirmed) !== JSON.stringify(reference))
+        if (
+          confirmed.skipped !== reference.skipped ||
+          JSON.stringify(confirmed.rows) !== JSON.stringify(reference.rows)
+        )
           throw Error(
             "The reference changed mid-check. Run again before relying on these results.",
           );
@@ -365,6 +370,7 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
           at: Date.now(),
           findings: compareSchedules(reference.rows, data.rows, plan.fields),
           skipped: data.skipped,
+          ...(data.proof ? { proof: data.proof } : {}),
         };
       } catch {
         signal.throwIfAborted();

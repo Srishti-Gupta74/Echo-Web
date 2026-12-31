@@ -26,8 +26,18 @@ export const initial = (kind: Spec["kind"]): Spec => ({
 });
 const session = crypto.randomUUID();
 const service = (spec: Spec) => (spec.kind === "sheet" ? "sheet" : "calendar");
-const document = z.strictObject({ rows: dataset, skipped: z.int().nonnegative() });
-async function connect(path: string, body: object, signal: AbortSignal) {
+const document = z.strictObject({
+  rows: dataset,
+  skipped: z.int().nonnegative(),
+  proof: z
+    .strictObject({
+      id: z.uuidv4(),
+      kind: z.enum(["calendar", "sheet"]),
+      eligible: z.array(z.string().max(100)).max(1500),
+    })
+    .optional(),
+});
+async function connect(path: string, body: object, signal: AbortSignal, timeout = 15000) {
   const res = await fetch("http://127.0.0.1:5176/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -35,11 +45,14 @@ async function connect(path: string, body: object, signal: AbortSignal) {
     referrerPolicy: "no-referrer",
     redirect: "error",
     body: JSON.stringify(body),
-    signal: AbortSignal.any([AbortSignal.timeout(15000), signal]),
+    signal: AbortSignal.any([AbortSignal.timeout(timeout), signal]),
   });
   if (!res.ok)
     throw new CheckError("Source unavailable. Check its format, address or sign-in.");
   return (await res.json()) as unknown;
+}
+export function correction(body: object) {
+  return connect("google", { ...body, session }, new AbortController().signal, 55000);
 }
 export async function account(spec: Spec, action: "status" | "forget" | "connect") {
   const result = await connect(
