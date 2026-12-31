@@ -46,6 +46,7 @@ export const publicLink = z
   });
 export const sourceRequest = z.strictObject({ format: z.enum(formats), url: publicLink });
 const types = {
+  conference: ["application/json"],
   web: ["text/html", "application/xhtml+xml"],
   calendar: ["text/calendar", "application/ics"],
   csv: ["text/csv", "text/plain", "application/csv"],

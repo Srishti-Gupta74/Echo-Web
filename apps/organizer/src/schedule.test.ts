@@ -55,3 +55,18 @@ it("requires unique identities and never reuses a renamed event by title", () =>
 it("reports invalid timestamps through schema validation", () => {
   expect(entry.safeParse({ ...source, start: "tomorrow" }).success).toBe(false);
 });
+it("does not merge duplicate event links, reuse linked events or override different IDs", () => {
+  const ref = { ...source, uid: undefined, eventUrl: "https://events.example/talk/" };
+  const renamed = { ...ref, title: "Seminar" };
+  const anonymous = { ...ref, eventUrl: undefined };
+  expect(compareSchedules([ref], [ref, renamed], ["start"])[0]?.observed).toBeUndefined();
+  expect(compareSchedules([ref, renamed], [ref], ["start"]).every((f) => !f.observed)).toBe(
+    true,
+  );
+  expect(
+    compareSchedules([renamed, anonymous], [ref], ["start"]).map((f) => !!f.observed),
+  ).toEqual([true, false]);
+  expect(
+    compareSchedules([{ ...ref, uid: "a" }], [{ ...ref, uid: "b" }], ["start"])[0]?.observed,
+  ).toBeUndefined();
+});

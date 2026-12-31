@@ -251,10 +251,12 @@ export default function Investigations({
             <summary>Supported formats and privacy</summary>
             <p>
               Use direct public HTTPS URLs without private keys. Websites need structured event
-              data or dated event listings. ICS supports individual UTC or all-day events. CSV
-              and Sheets need a title header. Optional columns are uid, location, start, end and
-              status. Use ISO dates or timestamps with offsets. A reference can contain up to
-              100 events. Use unique titles or shared IDs.
+              data or dated event listings. Choose conference JSON for a pretalx schedule
+              export. Calendar subscriptions use HTTPS. ICS supports individual UTC, all-day and
+              named time zone events with unambiguous local times. CSV and Sheets need a title
+              header. Optional columns are uid, location, start, end and status. Use ISO dates
+              or timestamps with offsets. A reference can contain up to 100 events. Use unique
+              titles or shared IDs.
             </p>
             <p>
               Only your goal, source types and aggregate counts reach the model. Keep private

@@ -49,6 +49,12 @@ export function Findings({ report }: { report: Report }) {
                     <strong>{expected.title}</strong>
                     <p>
                       {expected.evidence} · {observed?.evidence ?? reason}
+                      {observed &&
+                        (expected.uid && expected.uid === observed.uid
+                          ? " · Shared ID"
+                          : expected.eventUrl && expected.eventUrl === observed.eventUrl
+                            ? " · Shared event link"
+                            : " · Unique title")}
                     </p>
                     {fields.map(({ name, result }) => (
                       <div key={name} className={css.field} data-state={result}>

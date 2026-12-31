@@ -10,8 +10,10 @@ export const names = {
   workspace: "Workspace approval",
   web: "Public website",
   calendar: "Public calendar (.ics)",
+  conference: "Conference schedule (JSON)",
+  feed: "Public CSV feed",
   csv: "CSV schedule",
-  file: "Local calendar or HTML",
+  file: "Local calendar, HTML or JSON",
   google: "Google Calendar",
   sheet: "Google Sheets",
 };
@@ -61,6 +63,8 @@ export function source(spec: Spec, index: number, owner: Approval): Source {
     workspace: "Organizer",
     web: "Website",
     calendar: "Calendar",
+    conference: "Conference",
+    feed: "CSV feed",
     csv: "CSV",
     file: "File",
     google: "Calendar",
@@ -101,7 +105,9 @@ export function source(spec: Spec, index: number, owner: Approval): Source {
             ? "csv"
             : value.trimStart().startsWith("BEGIN:VCALENDAR")
               ? "calendar"
-              : "web",
+              : value.trimStart().startsWith("{")
+                ? "conference"
+                : "web",
           value,
         ),
     };
@@ -118,13 +124,21 @@ export function source(spec: Spec, index: number, owner: Approval): Source {
           ),
         ),
     };
-  const url = URL.parse(value);
+  const url = URL.parse(
+    kind === "calendar" ? value.trim().replace(/^webcal:\/\//i, "https://") : value,
+  );
   if (!url || url.protocol !== "https:" || url.username || url.password || url.hash || url.port)
     throw new CheckError("Use a public HTTPS address without credentials or a fragment.");
   return {
     label,
     address: url.href,
     read: async (signal) =>
-      document.parse(await connect("read", { format: kind, url: url.href }, signal)),
+      document.parse(
+        await connect(
+          "read",
+          { format: kind === "feed" ? "csv" : kind, url: url.href },
+          signal,
+        ),
+      ),
   };
 }

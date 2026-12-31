@@ -15,8 +15,10 @@ function signature(report: Report) {
           .map((f) =>
             JSON.stringify([
               f.expected.uid,
+              f.expected.eventUrl,
               f.expected.title,
               f.observed?.uid,
+              f.observed?.eventUrl,
               f.reason,
               f.fields.map((field) => [
                 field.name,

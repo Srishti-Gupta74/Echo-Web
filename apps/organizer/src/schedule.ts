@@ -17,6 +17,14 @@ export const entry = z
   .strictObject({
     title: text,
     uid: text.optional(),
+    eventUrl: z
+      .url({ protocol: /^https$/ })
+      .max(1024)
+      .refine((v) => {
+        const url = URL.parse(v);
+        return !!url && !url.username && !url.password && !url.search;
+      })
+      .optional(),
     location: text.optional(),
     start: time.optional(),
     end: time.optional(),
@@ -36,13 +44,15 @@ const normalize = (v: string) => v.normalize("NFC").toLowerCase().replace(/\s+/g
 
 function index(rows: Entry[]) {
   const ids = new Map<string, Entry | null>();
+  const links = new Map<string, Entry | null>();
   const titles = new Map<string, Entry | null>();
   for (const row of rows) {
     if (row.uid) ids.set(row.uid, ids.has(row.uid) ? null : row);
+    if (row.eventUrl) links.set(row.eventUrl, links.has(row.eventUrl) ? null : row);
     const title = normalize(row.title);
     titles.set(title, titles.has(title) ? null : row);
   }
-  return { ids, titles };
+  return { ids, links, titles };
 }
 
 export function compareSchedules(
@@ -56,7 +66,14 @@ export function compareSchedules(
     const title = normalize(expected.title);
     const id = expected.uid;
     const sameId = id ? published.ids.get(id) : undefined;
-    const candidate = sameId === undefined ? published.titles.get(title) : sameId;
+    const link = expected.eventUrl;
+    const sameLink = link ? published.links.get(link) : undefined;
+    const candidate =
+      sameId !== undefined
+        ? sameId
+        : sameLink !== undefined
+          ? sameLink
+          : published.titles.get(title);
     let reason: string | undefined;
     if (candidate === undefined) reason = "No corresponding event";
     else if (
@@ -64,10 +81,16 @@ export function compareSchedules(
       (id && !trusted.ids.get(id)) ||
       (candidate.uid && !published.ids.get(candidate.uid)) ||
       (!sameId &&
-        (!trusted.titles.get(title) || (candidate.uid && trusted.ids.has(candidate.uid))))
+        ((candidate.uid && trusted.ids.has(candidate.uid)) ||
+          (link && !trusted.links.get(link)) ||
+          (!sameLink &&
+            (!trusted.titles.get(title) ||
+              (candidate.eventUrl && trusted.links.has(candidate.eventUrl))))))
     )
       reason = "More than one possible event";
     else if (id && candidate.uid && id !== candidate.uid) reason = "Event identifiers differ";
+    else if (!sameId && link && candidate.eventUrl && link !== candidate.eventUrl)
+      reason = "Event links differ";
     const observed = reason ? undefined : candidate;
     return {
       expected,

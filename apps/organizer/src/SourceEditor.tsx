@@ -71,10 +71,10 @@ export function SourceEditor({
         </label>
       ) : kind === "file" ? (
         <label>
-          HTML or ICS file
+          HTML, ICS or conference JSON file
           <input
             type="file"
-            accept=".html,.htm,.ics"
+            accept=".html,.htm,.ics,.json"
             onChange={async (e) => {
               const file = e.target.files?.[0];
               const el = e.target;
