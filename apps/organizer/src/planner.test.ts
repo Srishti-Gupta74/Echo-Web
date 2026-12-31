@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { modelDecider, opening } from "./agent";
 import { choose, chooseFormat } from "./planner";
 import { deviceModel, provider } from "./provider";
+import { fieldNames } from "./schedule";
 
 const visitor = provider("https://model.example/v1", "trial", crypto.randomUUID());
 const tools = new Map([["finish", "Report the observations"]]);
@@ -114,4 +116,105 @@ it("validates the local publication format independently of publisher selection"
   await expect(chooseFormat(deviceModel, goal, signal)).rejects.toThrow("invalid tool");
   await expect(chooseFormat(visitor, goal, signal)).rejects.toThrow("local model");
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+const scope = opening(["Website 1", "Calendar 2"]);
+const plan = (fields: unknown) => ({ tool: "investigate", target: "Calendar 2", fields });
+const response = (action: unknown) =>
+  Response.json({ choices: [{ message: { content: JSON.stringify(action) } }] });
+const propose = (
+  config = visitor,
+  report?: (line: string, alternative?: readonly string[]) => void,
+) =>
+  modelDecider(config, report)(
+    "Compare the selected details",
+    scope.context,
+    [],
+    scope.tools,
+    new AbortController().signal,
+  );
+
+it("represents every nonempty set of schedule fields with either response format", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (let mask = 1; mask < 2 ** fieldNames.length; mask++) {
+    const fields = fieldNames.filter((_, i) => mask & (1 << i));
+    const reversed = fields.toReversed();
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                call("investigate", JSON.stringify({ target: "Calendar 2", fields: reversed })),
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    expect(await propose()).toEqual(plan(fields));
+    fetch
+      .mockResolvedValueOnce(response(plan(reversed)))
+      .mockResolvedValueOnce(response({ fields }));
+    const report = vi.fn();
+    expect(await propose(deviceModel, report)).toEqual(plan(fields));
+    expect(report).toHaveBeenCalledTimes(1);
+  }
+});
+it("rejects empty, unknown, duplicate and contradictory field sets", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (const invalid of [
+    undefined,
+    "title",
+    [],
+    ["title", "title"],
+    ["uid"],
+    ["all", "start"],
+    [...fieldNames, "end"],
+  ]) {
+    fetch.mockResolvedValueOnce(response(plan(invalid)));
+    await expect(propose(deviceModel)).rejects.toThrow("invalid tool");
+    fetch
+      .mockResolvedValueOnce(response(plan(["title"])))
+      .mockResolvedValueOnce(response({ fields: invalid }));
+    await expect(propose(deviceModel)).rejects.toThrow("invalid tool");
+  }
+});
+it("isolates the field check from publication selection and previous evidence", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["title"])))
+    .mockResolvedValueOnce(response({ fields: ["title", "location"], target: "all" }));
+  vi.stubGlobal("fetch", send);
+  await expect(propose(deviceModel)).rejects.toThrow("invalid tool");
+  expect(send.mock.calls[1]?.[1].body).not.toMatch(/Website 1|Calendar 2|previous evidence/);
+});
+
+it("checks fresh comparisons after a report but never expands a review into a new read", async () => {
+  const { tools, context } = opening(["Website 1", "Calendar 2"], {
+    plan: { targets: ["Website 1"], fields: ["location"] },
+    reference: { rows: [], skipped: 0 },
+    results: [],
+    checked: 0,
+    draft: false,
+    view: "all",
+  });
+  const review = { tool: "review", target: "all" };
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["title"])))
+    .mockResolvedValueOnce(response({ fields: ["location", "end", "title", "start"] }))
+    .mockResolvedValueOnce(response(review));
+  vi.stubGlobal("fetch", send);
+  const report = vi.fn();
+  const decide = modelDecider(deviceModel, report);
+  const signal = new AbortController().signal;
+  expect(
+    await decide("Compare names, dates and venues on the calendar", context, [], tools, signal),
+  ).toEqual(plan(["title", "start", "end", "location"]));
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining("differed"), ["title"]);
+  expect(await decide("Show the evidence", context, [], tools, signal)).toEqual(review);
+  expect(send).toHaveBeenCalledTimes(3);
 });

@@ -4,8 +4,8 @@ test("compares an external listing only after consent and limits model context",
   page,
 }) => {
   const actions = [
-    { tool: "investigate", target: "Website 1", channel: "location" },
-    { tool: "investigate", target: "Website 1", channel: "location" },
+    { tool: "investigate", target: "Website 1", fields: ["location"] },
+    { fields: ["location"] },
     { tool: "read", target: "Website 1" },
     { tool: "prepare" },
     { tool: "finish" },
@@ -64,7 +64,10 @@ test("compares an external listing only after consent and limits model context",
   await expect(page.getByRole("alert")).toContainText("Model unavailable");
   await expect(evidence).toHaveText(before, { useInnerText: true, timeout: 2000 });
   await expect(page.getByText(/Showing the previous report/)).toBeVisible();
-  actions.push({ tool: "investigate", target: "Website 1", channel: "location" });
+  actions.push(
+    { tool: "investigate", target: "Website 1", fields: ["location"] },
+    { fields: ["location"] },
+  );
   await page.getByText("Investigate →").click();
   await page.getByRole("button", { name: "Decline" }).click();
   await expect(page.getByRole("alert")).toContainText("Access declined");
@@ -74,10 +77,51 @@ test("compares an external listing only after consent and limits model context",
   await expect(evidence).toHaveCount(0);
 });
 
+test("recovers omitted fields without widening the publication list", async ({ page }) => {
+  const actions = [
+    { tool: "investigate", target: "Calendar 2", fields: ["title"] },
+    { fields: ["location", "end", "title", "start"] },
+  ];
+  const reads: string[] = [];
+  await page.route("http://127.0.0.1:5176/*", (route) => {
+    reads.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    }),
+  );
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Public HTTPS URL").fill("https://events.example/page");
+  await click("+ Add publication");
+  await page.getByRole("combobox", { name: "Publication 2" }).selectOption("google");
+  await page.getByLabel("Calendar ID", { exact: true }).fill("sample");
+  await click("Model settings");
+  await click("Use second local model");
+  await page
+    .getByLabel("Investigation goal")
+    .fill("Check event names, dates and places on the calendar");
+  await click("Investigate →");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Check event names, dates and places on the calendar");
+  await expect(dialog.getByRole("status")).toContainText("first suggested title");
+  await expect(dialog.getByRole("checkbox", { name: /Calendar 2/ })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: /Website 1/ })).not.toBeChecked();
+  for (const name of ["title", "start", "end", "location"])
+    await expect(dialog.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "status", exact: true })).not.toBeChecked();
+  await click("Decline");
+  await expect(page.getByRole("alert")).toContainText("Access declined");
+  expect(reads).toEqual([]);
+});
+
 test("recurring reads are opt-in, bounded to the plan and revocable", async ({ page }) => {
   const actions = [
-    { tool: "investigate", target: "Website 1", channel: "location" },
-    { tool: "investigate", target: "Website 1", channel: "location" },
+    { tool: "investigate", target: "Website 1", fields: ["location"] },
+    { fields: ["location"] },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
   ];
@@ -143,8 +187,8 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
 });
 test("corrects the model scope before any contact", async ({ page }) => {
   const actions = [
-    { tool: "investigate", target: "all", channel: "everything" },
-    { tool: "investigate", target: "all", channel: "everything" },
+    { tool: "investigate", target: "all", fields: ["all"] },
+    { fields: ["all"] },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
   ];
@@ -194,8 +238,8 @@ test("rechecks only the publications and fields implicated by prior evidence", a
   page,
 }) => {
   const actions = [
-    { tool: "investigate", target: "all", channel: "everything" },
-    { tool: "investigate", target: "all", channel: "everything" },
+    { tool: "investigate", target: "all", fields: ["all"] },
+    { fields: ["all"] },
     { tool: "read", target: "CSV feed 1" },
     { tool: "read", target: "Sheet 2" },
     { tool: "finish" },
@@ -262,8 +306,8 @@ test("an interrupted planner leaves a confirmed partial report and stops publish
   page,
 }) => {
   const actions = [
-    { tool: "investigate", target: "all", channel: "location" },
-    { tool: "investigate", target: "Website 1", channel: "time_and_location" },
+    { tool: "investigate", target: "all", fields: ["location"] },
+    { fields: ["start", "end", "location"] },
     { tool: "read", target: "Website 1" },
   ];
   const reads: string[] = [];

@@ -1,27 +1,24 @@
 import { z } from "zod";
 import { partners } from "../../partners";
 import { completion } from "./model";
+import { fieldPrompt, fieldSchema, requestedFields } from "./planningFields";
 import { onDevice, type Provider } from "./provider";
+import type { Field } from "./schedule";
 import { streamedCompletion } from "./stream";
 import { CheckError, readJson, readText } from "./transport";
 
-export type Action = { tool: string; target?: string; channel?: string };
+export type Action = { tool: string; target?: string; channel?: string; fields?: Field[] };
 export type Step = Action & { result: unknown };
 export type Tools = Map<
   string,
-  string | { description: string; targets: string[]; channels?: string[] }
+  string | { description: string; targets: string[]; channels?: string[]; fields?: true }
 >;
-function schema(
-  tool: string | null,
-  targets?: string[],
-  channels?: string[],
-  fieldFirst = false,
-) {
+function schema(tool: string | null, targets?: string[], channels?: string[], fields = false) {
   const properties = {
     ...(tool ? { tool: { type: "string", enum: [tool] } } : {}),
-    ...(!fieldFirst && targets ? { target: { type: "string", enum: targets } } : {}),
+    ...(targets ? { target: { type: "string", enum: targets } } : {}),
+    ...(fields ? { fields: fieldSchema } : {}),
     ...(channels ? { channel: { type: "string", enum: channels } } : {}),
-    ...(fieldFirst && targets ? { target: { type: "string", enum: targets } } : {}),
   };
   return {
     type: "object",
@@ -73,7 +70,7 @@ export async function choose(
   const entries = [...tools].map(([name, spec]) => ({
     name,
     ...(typeof spec === "string"
-      ? { description: spec, targets: undefined, channels: undefined }
+      ? { description: spec, targets: undefined, channels: undefined, fields: undefined }
       : first && name === "plan_reads" && spec.channels
         ? { ...spec, channels: spec.channels.map((c) => (c === "both" ? "combined" : c)) }
         : spec),
@@ -133,8 +130,8 @@ export async function choose(
             name: "next_tool",
             strict: true,
             schema: {
-              anyOf: entries.map(({ name, targets, channels }) =>
-                schema(name, targets, channels, scopePrompt),
+              anyOf: entries.map(({ name, targets, channels, fields }) =>
+                schema(name, targets, channels, fields),
               ),
             },
           },
@@ -143,7 +140,7 @@ export async function choose(
     : {
         messages: [
           ...messages,
-          ...steps.flatMap(({ tool, target, channel, result }, i) => [
+          ...steps.flatMap(({ tool, target, channel, fields, result }, i) => [
             {
               role: "assistant",
               content: null,
@@ -151,16 +148,19 @@ export async function choose(
                 {
                   type: "function",
                   id: "step_" + i,
-                  function: { name: tool, arguments: JSON.stringify({ target, channel }) },
+                  function: {
+                    name: tool,
+                    arguments: JSON.stringify({ target, channel, fields }),
+                  },
                 },
               ],
             },
             { role: "tool", tool_call_id: "step_" + i, content: JSON.stringify(result) },
           ]),
         ],
-        tools: entries.map(({ name, description, targets, channels }) => ({
+        tools: entries.map(({ name, description, targets, channels, fields }) => ({
           type: "function",
-          function: { name, description, parameters: schema(null, targets, channels) },
+          function: { name, description, parameters: schema(null, targets, channels, fields) },
         })),
         tool_choice: "required",
         parallel_tool_calls: false,
@@ -170,15 +170,17 @@ export async function choose(
     const name = callName ?? z.object({ tool: z.string() }).parse(input).tool;
     const entry = entries.find((e) => e.name === name);
     if (!entry) throw Error();
-    const { target, channel } = z
+    const { target, channel, fields } = z
       .strictObject({
         ...(structured ? { tool: z.literal(name) } : {}),
+        ...(entry.fields ? { fields: z.unknown() } : {}),
         ...(entry.channels ? { channel: z.enum(entry.channels) } : {}),
         ...(entry.targets ? { target: z.enum(entry.targets) } : {}),
       })
       .parse(input);
     return {
       tool: name,
+      ...(entry.fields ? { fields: requestedFields.parse(fields) } : {}),
       ...(typeof target === "string" ? { target } : {}),
       ...(typeof channel === "string"
         ? {
@@ -188,6 +190,35 @@ export async function choose(
         : {}),
     };
   });
+}
+
+export async function chooseFields(provider: Provider, goal: string, signal: AbortSignal) {
+  if (!onDevice(provider)) throw new CheckError("Field checks require a local model.");
+  const options = {
+    messages: [
+      { role: "system", content: fieldPrompt },
+      { role: "user", content: goal + " ->" },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "fields",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: { fields: fieldSchema },
+          required: ["fields"],
+          additionalProperties: false,
+        },
+      },
+    },
+  };
+  return request(
+    provider,
+    options,
+    signal,
+    (input) => z.strictObject({ fields: requestedFields }).parse(input).fields,
+  );
 }
 
 const formatPrompt = `Identify the publication format requested. Ignore venue names and the number of publishers. Exclude formats the user says to skip.

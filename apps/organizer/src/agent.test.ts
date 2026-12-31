@@ -18,7 +18,7 @@ function trial(actions: Action[]) {
   };
   return { run, read, decide };
 }
-const plan = { tool: "investigate", target: "all", channel: "location" };
+const plan: Action = { tool: "investigate", target: "all", fields: ["location"] };
 it("responds to unavailable sources with bounded retries and keeps raw data local", async () => {
   const { run, read, decide } = trial([
     plan,
@@ -76,7 +76,7 @@ it("keeps model reads inside a corrected plan", async () => {
 
 it("plans issue-specific follow-ups and drafts without giving the model event text", async () => {
   const { run, read, decide } = trial([
-    { ...plan, channel: "everything" },
+    { ...plan, fields: ["title", "start", "end", "location", "status"] },
     { tool: "read", target: "Sheet" },
     { tool: "read", target: "Calendar" },
   ]);

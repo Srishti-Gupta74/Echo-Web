@@ -1,5 +1,6 @@
 import { createServer } from "vite";
 import type { Action } from "../apps/organizer/src/planner.ts";
+import { type Field, fieldNames } from "../apps/organizer/src/schedule.ts";
 
 const labels = ["Website 1", "Calendar 2", "Sheet 3"];
 const scopes = [
@@ -36,12 +37,12 @@ const scopes = [
     "the sheet alone",
   ],
 ];
-const topics = [
-  ["location", "venue", "room", "place to meet", "location", "building name"],
-  ["time", "start and end times", "hours", "date", "time slot", "timing"],
-  ["title", "title", "event name", "name of each session", "session title", "event heading"],
+const topics: [Field[], ...string[]][] = [
+  [["location"], "venue", "room", "place to meet", "location", "building name"],
+  [["start", "end"], "start and end times", "hours", "date", "time slot", "timing"],
+  [["title"], "title", "event name", "name of each session", "session title", "event heading"],
   [
-    "status",
+    ["status"],
     "cancellation status",
     "status",
     "confirmation status",
@@ -49,20 +50,36 @@ const topics = [
     "whether events were cancelled",
   ],
   [
-    "time_and_location",
+    ["start", "end", "location"],
     "rooms and hours",
     "when and where sessions take place",
     "venues and dates",
     "time and location",
-    "meeting places and start times",
+    "meeting places and start and end times",
   ],
   [
-    "everything",
+    [...fieldNames],
     "complete event details",
     "all fields",
     "full schedule",
     "all schedule details",
+    "every field",
+  ],
+  [
+    ["title", "start", "end", "location"],
+    "title, start, end and location",
     "names, dates and rooms",
+    "titles, start times, end times and locations",
+    "event names, hours and venues",
+    "all fields except status",
+  ],
+  [
+    ["title", "location"],
+    "titles and rooms",
+    "venue and event name",
+    "locations and names",
+    "where sessions meet and what they are called",
+    "event titles and locations only",
   ],
 ];
 const forms = [
@@ -74,18 +91,29 @@ const forms = [
 ];
 const tests: { goal: string; expected: Action }[] = [];
 for (const [target, ...names] of scopes)
-  for (const [channel, ...fields] of topics) {
-    if (!target || !channel) throw Error();
+  for (const [fields, ...terms] of topics) {
+    if (!target) throw Error();
     forms.forEach((form, i) => {
-      const field = fields[i],
+      const field = terms[i],
         name = names[i];
       if (!field || !name) throw Error();
       tests.push({
         goal: form.replace("{s}", name).replace("{f}", field),
-        expected: { tool: "investigate", target, channel },
+        expected: { tool: "investigate", target, fields },
       });
     });
   }
+const combinations = [];
+for (let mask = 1; mask < 2 ** fieldNames.length; mask++) {
+  const fields = fieldNames.filter((_, i) => mask & (1 << i));
+  combinations.push({
+    goal:
+      "Compare " +
+      new Intl.ListFormat("en").format(fields) +
+      " for both events on the calendar.",
+    expected: { tool: "investigate", target: "Calendar 2", fields },
+  });
+}
 const vite = await createServer({
   configFile: false,
   server: {
@@ -111,7 +139,11 @@ try {
     source = 0,
     field = 0,
     errors = 0;
-  const suite = process.argv.includes("--smoke") ? tests.slice(0, 2) : tests;
+  const suite = process.argv.includes("--combinations")
+    ? combinations
+    : process.argv.includes("--smoke")
+      ? tests.slice(0, topics.length * forms.length).filter((_, i) => i % forms.length === 0)
+      : tests;
   for (const { goal, expected } of suite) {
     const start = Date.now();
     const actual = await decide(goal, context, [], tools, AbortSignal.timeout(15000)).catch(
@@ -121,11 +153,9 @@ try {
     latencies.push(ms);
     if (!actual) errors++;
     if (actual?.target === expected.target) source++;
-    if (actual?.channel === expected.channel) field++;
-    const pass =
-      actual?.tool === expected.tool &&
-      actual.target === expected.target &&
-      actual.channel === expected.channel;
+    const matches = actual?.fields?.join() === expected.fields?.join();
+    if (matches) field++;
+    const pass = actual?.tool === expected.tool && actual.target === expected.target && matches;
     if (pass) exact++;
     console.log(JSON.stringify({ goal, expected, actual, pass, ms }));
     if (errors === 3 && latencies.length === 3)
@@ -144,7 +174,8 @@ try {
       p95Ms: latencies[Math.ceil(suite.length * 0.95) - 1],
     }),
   );
-  if (errors) process.exitCode = 1;
+  if (errors || (process.argv.includes("--combinations") && exact !== suite.length))
+    process.exitCode = 1;
 } finally {
   await vite.close();
 }

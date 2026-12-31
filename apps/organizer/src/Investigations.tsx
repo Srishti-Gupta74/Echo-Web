@@ -14,8 +14,8 @@ import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
 type Permission = {
-  manual: boolean;
-  disagreement: boolean;
+  goal: string;
+  alternative: readonly string[] | undefined;
   plan: Plan;
   reference: Source;
   sources: Source[];
@@ -34,14 +34,20 @@ function Consent({ request }: { request: Permission }) {
     <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(null)}>
       <h2 id="permission">Allow this investigation?</h2>
       <p>
-        {request.manual
+        {!request.goal
           ? "Select the publications and fields to check. This check makes no model calls."
           : "Review the model’s selections. Change the scope before allowing any reads."}
       </p>
-      {request.disagreement && (
+      {request.goal && (
+        <p>
+          <b>Your request</b> · {request.goal}
+        </p>
+      )}
+      {request.alternative && (
         <p role="status" className={css.draft}>
-          The two model calls suggested different scopes. Check both the selected publications
-          and the fields below.
+          The two model calls suggested different scopes. The first suggested{" "}
+          <b>{request.alternative.join(", ")}</b>. The independent field check suggested{" "}
+          <b>{request.plan.fields.join(", ")}</b>. Review the checkboxes below.
         </p>
       )}
       <p>
@@ -96,7 +102,7 @@ function Consent({ request }: { request: Permission }) {
             </span>
           )}
         Echo reads the reference twice to detect changes and each selected publication once
-        {request.manual ? "." : ", with one retry if unavailable."}
+        {!request.goal ? "." : ", with one retry if unavailable."}
       </p>
       <p>
         Public URLs are fetched by your local connector. Google requests use your connected
@@ -181,15 +187,16 @@ export default function Investigations({
           ? "Request sent to " + new URL(planner.base).host
           : "Manual check · no model calls",
       );
-      let disagreement = false;
+      const requestGoal = manual ? "" : goal.trim();
+      let alternative: readonly string[] | undefined;
       const result = await investigateSources({
         reference,
         sources,
         signal,
-        goal: manual ? "" : goal.trim(),
+        goal: requestGoal,
         decide: planner
-          ? modelDecider(planner, (line, differs) => {
-              if (differs) disagreement = true;
+          ? modelDecider(planner, (line, other) => {
+              if (other) alternative = other;
               trace(line);
             })
           : null,
@@ -205,7 +212,7 @@ export default function Investigations({
             const cancel = () => answer(null);
             if (limit.aborted) return cancel();
             limit.addEventListener("abort", cancel, { once: true });
-            setPermission({ manual, disagreement, plan, reference, sources, answer });
+            setPermission({ goal: requestGoal, alternative, plan, reference, sources, answer });
           }),
       });
       if (!signal.aborted) {
