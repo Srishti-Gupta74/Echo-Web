@@ -5,6 +5,7 @@ test("compares an external listing only after consent and limits model context",
 }) => {
   const actions = [
     { tool: "investigate", target: "Website 1", channel: "location" },
+    { tool: "investigate", target: "Website 1", channel: "location" },
     { tool: "read", target: "Website 1" },
     { tool: "prepare" },
     { tool: "finish" },
@@ -76,6 +77,7 @@ test("compares an external listing only after consent and limits model context",
 test("recurring reads are opt-in, bounded to the plan and revocable", async ({ page }) => {
   const actions = [
     { tool: "investigate", target: "Website 1", channel: "location" },
+    { tool: "investigate", target: "Website 1", channel: "location" },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
   ];
@@ -137,10 +139,11 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
   await button("Stop monitoring").click();
   await page.clock.fastForward(3700000);
   expect(reads).toBe(6);
-  expect(model).toBe(3);
+  expect(model).toBe(4);
 });
 test("corrects the model scope before any contact", async ({ page }) => {
   const actions = [
+    { tool: "investigate", target: "all", channel: "everything" },
     { tool: "investigate", target: "all", channel: "everything" },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
@@ -191,6 +194,7 @@ test("rechecks only the publications and fields implicated by prior evidence", a
   page,
 }) => {
   const actions = [
+    { tool: "investigate", target: "all", channel: "everything" },
     { tool: "investigate", target: "all", channel: "everything" },
     { tool: "read", target: "CSV feed 1" },
     { tool: "read", target: "Sheet 2" },
@@ -258,7 +262,8 @@ test("an interrupted planner leaves a confirmed partial report and stops publish
   page,
 }) => {
   const actions = [
-    { tool: "investigate", target: "all", channel: "time_and_location" },
+    { tool: "investigate", target: "all", channel: "location" },
+    { tool: "investigate", target: "Website 1", channel: "time_and_location" },
     { tool: "read", target: "Website 1" },
   ];
   const reads: string[] = [];
@@ -304,6 +309,7 @@ test("an interrupted planner leaves a confirmed partial report and stops publish
   await page.getByLabel("Investigation goal").fill("Check times and locations");
   await click("Investigate →");
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status")).toContainText("different scopes");
   await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(5);
   expect(reads).toEqual([]);
   await click("Allow this plan");

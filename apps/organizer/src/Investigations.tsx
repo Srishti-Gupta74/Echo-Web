@@ -14,6 +14,7 @@ import styles from "./Workspace.module.css";
 
 type Permission = {
   manual: boolean;
+  disagreement: boolean;
   plan: Plan;
   reference: Source;
   sources: Source[];
@@ -36,6 +37,12 @@ function Consent({ request }: { request: Permission }) {
           ? "Select the publications and fields to check. This check makes no model calls."
           : "Review the model’s selections. Change the scope before allowing any reads."}
       </p>
+      {request.disagreement && (
+        <p role="status" className={css.draft}>
+          The two model calls suggested different scopes. Check both the selected publications
+          and the fields below.
+        </p>
+      )}
       <p>
         <b>Reference</b> · {request.reference.address}
       </p>
@@ -164,12 +171,18 @@ export default function Investigations({
           ? "Request sent to " + new URL(planner.base).host
           : "Manual check · no model calls",
       );
+      let disagreement = false;
       const result = await investigateSources({
         reference,
         sources,
         signal,
         goal: manual ? "" : goal.trim(),
-        decide: planner ? modelDecider(planner) : null,
+        decide: planner
+          ? modelDecider(planner, (line, differs) => {
+              if (differs) disagreement = true;
+              trace(line);
+            })
+          : null,
         log: trace,
         ...(report ? { previous: report } : {}),
         permit: (plan, limit) =>
@@ -182,7 +195,7 @@ export default function Investigations({
             const cancel = () => answer(null);
             if (limit.aborted) return cancel();
             limit.addEventListener("abort", cancel, { once: true });
-            setPermission({ manual, plan, reference, sources, answer });
+            setPermission({ manual, disagreement, plan, reference, sources, answer });
           }),
       });
       if (!signal.aborted) {
