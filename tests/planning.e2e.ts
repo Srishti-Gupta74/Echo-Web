@@ -255,13 +255,13 @@ test("replans a corrected scope without contacting the original publisher", asyn
   await expect(page.getByText("Matches", { exact: true })).toBeVisible();
 });
 
-test("a conflicting local interpretation remains advisory until the organizer replans", async ({
+test("conflicting local formats require confirmation or replanning before contact", async ({
   page,
 }) => {
   const actions = [
-    { tool: "plan_reads", target: "Northbridge", channel: "calendar" },
     { tool: "plan_reads", target: "Riverside", channel: "page" },
-    { tool: "read_publication", target: "Northbridge calendar" },
+    { channel: "calendar" },
+    { tool: "read_publication", target: "Riverside calendar" },
     { tool: "read_publication", target: "Riverside page" },
     { tool: "finish" },
   ];
@@ -284,12 +284,53 @@ test("a conflicting local interpretation remains advisory until the organizer re
   await input.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("status")).toContainText("Riverside page");
+  const allow = dialog.getByRole("button", { name: "Allow once" });
+  await expect(allow).toBeDisabled();
+  await dialog.getByLabel("I checked the planned sources").check();
+  await expect(allow).toBeEnabled();
+  expect(peers).toEqual([]);
   await click("Edit planned sources");
   await click("Select alternative");
   await click("Replan");
-  await expect(dialog).toContainText("Demo venue · Riverside");
+  await expect(dialog).toContainText("Planned sources · Riverside page.");
+  await expect(allow).toBeEnabled();
   expect(peers).toEqual([]);
   await click("Decline");
   await done(page);
   expect(peers).toEqual([]);
+});
+
+test("agreement on both formats still requires review and declining stops the plan", async ({
+  page,
+}) => {
+  const actions = [
+    { tool: "plan_reads", target: "all", channel: "combined" },
+    { channel: "mixed" },
+    { tool: "read_publication", target: "Northbridge page" },
+    { tool: "finish" },
+  ];
+  const peers: string[] = [];
+  page.on("request", (r) => {
+    if (partners.some((p) => r.url().startsWith(p.origin))) peers.push(r.url());
+  });
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    }),
+  );
+  await page.goto("/");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Model settings");
+  await click("Use second local model");
+  const input = page.getByLabel("Ask Echo about this check");
+  await input.fill("Check the listings");
+  await input.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status")).toContainText("both pages and calendars");
+  await expect(dialog.getByText("Allow once")).toBeDisabled();
+  await click("Decline");
+  await done(page);
+  expect(peers).toEqual([]);
+  await expect(page.getByText(/No evidence for/).first()).toBeVisible();
 });

@@ -7,7 +7,7 @@ import { directCheck } from "./direct";
 import { remember, saved } from "./History";
 import { journal, latestDecision } from "./journal";
 import { loadNetwork } from "./networks";
-import { type Action, choose, type Step, type Tools } from "./planner";
+import { type Action, choose, chooseFormat, type Step, type Tools } from "./planner";
 import { onDevice, type Provider } from "./provider";
 import type { ApprovedSession } from "./session";
 import { readPolicy, release } from "./sources";
@@ -16,6 +16,7 @@ import { CheckError } from "./transport";
 export type PlanEdit = {
   available: string[];
   alternative?: string[];
+  multipleFormats: boolean;
   change: (selection: string[]) => void;
 };
 type Access = (
@@ -98,6 +99,7 @@ export async function investigate(input: {
   const steps: Step[] = [];
   let plan: Set<string> | undefined;
   let alternative: string[] | undefined;
+  let multipleFormats = false;
   let editableSources: string[] | undefined;
   const attempts = new Map<string, number>();
   const refused = new Set<Partner>();
@@ -210,11 +212,11 @@ export async function investigate(input: {
     signal.throwIfAborted();
     const tries = attempts.get(target) ?? 0;
     const options = editableSources;
-    editableSources = undefined;
     let revised: string[] | undefined;
     const edit = options
       ? {
           available: options,
+          multipleFormats,
           ...(alternative ? { alternative } : {}),
           change: (next: string[]) => {
             revised = next;
@@ -226,8 +228,15 @@ export async function investigate(input: {
       budget.decide(async () => {
         event("Permission requested · " + p.label + " · " + scope);
         const allowed = await ask(p, scope, approval, inner, edit);
+        editableSources = undefined;
         if (revised) return false;
-        if (!allowed) refused.add(p);
+        if (!allowed) {
+          refused.add(p);
+          if (edit && (edit.multipleFormats || edit.alternative)) {
+            for (const publisher of partners) refused.add(publisher);
+            event("Unconfirmed plan declined · no publisher reads");
+          }
+        }
         event(p.label + (allowed ? " · allowed once" : " · declined"));
         return allowed;
       });
@@ -288,7 +297,7 @@ export async function investigate(input: {
       const { tools, reads, editable } = available();
       run.calls++;
       event("Coordinator · requesting action " + run.calls);
-      const action = await choose(
+      let action = await choose(
         provider,
         goal,
         context,
@@ -332,25 +341,17 @@ export async function investigate(input: {
         plan = new Set(expand(action));
         if (!steps.length && !prior.length && onDevice(provider)) {
           run.calls++;
-          event("Checking the proposed scope with a second local model call");
-          const check = await choose(
-            provider,
-            goal,
-            context,
-            [],
-            tools,
-            signal,
-            partner.label,
-            undefined,
-            true,
-          );
+          event("Checking publication formats separately");
+          const channel = await chooseFormat(provider, goal, signal);
           signal.throwIfAborted();
-          const other = check.tool === "plan_reads" ? expand(check) : [];
-          if (other.length !== plan.size || other.some((name) => !plan?.has(name))) {
-            alternative = other;
+          if (channel !== action.channel) {
+            alternative = [...plan];
+            action = { ...action, channel };
+            plan = new Set(expand(action));
             event("Different interpretations · review the source selection");
-          } else event("Both interpretations selected the same sources");
+          } else event("Both interpretations selected the same formats");
         }
+        multipleFormats = action.channel === "both";
         if (!plan.size) throw new CheckError("No available sources.");
         run.plan = [...plan];
         steps.push({ ...action, result: { planned: run.plan } });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { choose } from "./planner";
+import { choose, chooseFormat } from "./planner";
 import { deviceModel, provider } from "./provider";
 
 const visitor = provider("https://model.example/v1", "trial", crypto.randomUUID());
@@ -80,4 +80,38 @@ it.each([
       new AbortController().signal,
     ),
   ).rejects.toThrow("invalid tool");
+});
+
+it("validates the local publication format independently of publisher selection", async () => {
+  const reply = (input: unknown) =>
+    Response.json({ choices: [{ message: { content: JSON.stringify(input) } }] });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(reply({ tool: "plan_reads", target: "all", channel: "combined" }))
+    .mockResolvedValueOnce(reply({ channel: "mixed" }))
+    .mockResolvedValueOnce(reply({ channel: "calendar", target: "all" }))
+    .mockResolvedValueOnce(reply({ channel: "email" }));
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  const goal = "Look up both formats";
+  const selection = await choose(
+    deviceModel,
+    goal,
+    "",
+    [],
+    new Map([
+      [
+        "plan_reads",
+        { description: "Plan", targets: ["all"], channels: ["page", "calendar", "both"] },
+      ],
+    ]),
+    signal,
+    "Sample",
+  );
+  expect(selection).toEqual({ tool: "plan_reads", target: "all", channel: "both" });
+  expect(await chooseFormat(deviceModel, goal, signal)).toBe("both");
+  await expect(chooseFormat(deviceModel, goal, signal)).rejects.toThrow("invalid tool");
+  await expect(chooseFormat(deviceModel, goal, signal)).rejects.toThrow("invalid tool");
+  await expect(chooseFormat(visitor, goal, signal)).rejects.toThrow("local model");
+  expect(fetch).toHaveBeenCalledTimes(4);
 });

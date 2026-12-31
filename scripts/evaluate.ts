@@ -118,6 +118,17 @@ try {
           !prompt.includes("capabilities") &&
           channels.every((c) => reads.includes(name + " " + c))
         ) {
+          const confirmation = page.getByLabel("I checked the planned sources");
+          if (await confirmation.isVisible()) {
+            const planned = prompt.match(/Planned sources · ([^.]+)\./)?.[1]?.split(", ") ?? [];
+            const wanted = [...new Set(reads)];
+            if (planned.length !== wanted.length || !wanted.every((s) => planned.includes(s))) {
+              unexpected = true;
+              await button("Decline").click();
+              continue;
+            }
+            await confirmation.check();
+          }
           approvals++;
           await button("Allow once").click();
         } else {

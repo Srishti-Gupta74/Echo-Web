@@ -172,6 +172,8 @@ function Consent({
   const dialog = useRef<HTMLDialogElement>(null);
   const [selection, setSelection] = useState(plan ?? []);
   const [editing, setEditing] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const needsReview = !!(prompt.edit?.multipleFormats || prompt.edit?.alternative);
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -183,13 +185,13 @@ function Consent({
       {plan && (
         <p>Planned sources · {plan.join(", ")}. Only this next read needs your permission.</p>
       )}
-      {prompt.edit?.alternative && (
+      {needsReview && (
         <p role="status">
           <strong>Check the scope.</strong>{" "}
-          {prompt.edit.alternative.length
-            ? "A second interpretation suggested " + prompt.edit.alternative.join(", ") + "."
-            : "A second interpretation did not suggest a publication check."}{" "}
-          Edit the plan if needed.
+          {prompt.edit?.multipleFormats && "This plan includes both pages and calendars. "}
+          {prompt.edit?.alternative &&
+            "The model also suggested " + prompt.edit.alternative.join(", ") + ". "}
+          Confirm or edit the sources. Declining cancels this plan.
         </p>
       )}
       {prompt.edit && !editing && (
@@ -279,6 +281,18 @@ function Consent({
             for this demo. Requests include the public demo ID, without your question, organizer
             record or credentials.
           </p>
+          {needsReview && (
+            <p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />{" "}
+                I checked the planned sources
+              </label>
+            </p>
+          )}
           <div className={styles.actions}>
             <button type="button" onClick={() => prompt.answer(false)}>
               Decline
@@ -286,6 +300,7 @@ function Consent({
             <button
               type="button"
               className={styles.primary}
+              disabled={needsReview && !confirmed}
               onClick={() => prompt.answer(true)}
             >
               Allow once
