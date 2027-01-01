@@ -42,13 +42,14 @@ export const interpretedFields = z
   );
 
 const glossary: Record<Concept, string> = {
-  title: "names, heading, called",
-  time: "when, dates, hours, timing, time slot",
-  start: "beginning, opening",
-  end: "finish, closing",
-  location: "where, room, place, address, venue, building, building name",
-  status: "cancellation, cancelled, confirmed, confirmation",
-  everything: "full, complete, fields, details, unrestricted, whole",
+  title: "names, heading, called, naming, renamed",
+  time: "when, dates, days, hours, timing, time slot, timeslot, timestamp",
+  start: "beginning, opening, begin, kickoff",
+  end: "finish, finishes, closing, final time",
+  location:
+    "where, room, place, address, addresses, venue, building, meeting point, space, room name, building name, venue name",
+  status: "statuses, cancellation, cancelled, canceled, confirmed, confirmation, called off",
+  everything: "full, complete, fields, details, unrestricted, whole, entire, attributes",
 };
 
 function terms(text: string) {
@@ -59,7 +60,12 @@ function terms(text: string) {
 
 function boundaryTerms(field: "start" | "end") {
   const forms = [field + "ing", ...glossary[field].split(", ")];
-  return [...forms, ...[field, ...forms].map((name) => name + " time")].join(", ");
+  return [
+    ...forms,
+    ...[field, ...forms].flatMap((name) =>
+      ["time", "timestamp", "date"].map((unit) => name + " " + unit),
+    ),
+  ].join(", ");
 }
 
 const fieldIndex = {
@@ -68,12 +74,7 @@ const fieldIndex = {
   end: boundaryTerms("end"),
 };
 
-export function withGlossary(
-  goal: string,
-  entries: Record<string, string> = fieldIndex,
-  heading = "Relevant concepts",
-  fallback = "unspecified. Consider a full comparison if no criteria are requested.",
-) {
+export function mentions(goal: string, entries: Record<string, string> = fieldIndex) {
   const query = terms(goal);
   const matches: { name: string; start: number; end: number }[] = [];
   for (const [name, description] of Object.entries(entries)) {
@@ -94,6 +95,16 @@ export function withGlossary(
     );
     if (!covered) hints.add(name);
   }
+  return hints;
+}
+
+export function withGlossary(
+  goal: string,
+  entries: Record<string, string> = fieldIndex,
+  heading = "Relevant concepts",
+  fallback = "unspecified. Consider a full comparison if no criteria are requested.",
+) {
+  const hints = mentions(goal, entries);
   const hint = hints.size ? [...hints].join(", ") : fallback;
   return hint ? goal + "\n" + heading + ": " + hint : goal;
 }

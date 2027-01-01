@@ -1,8 +1,16 @@
 import { executionBudget } from "./budget";
-import { type Action, choose, chooseFields, type Step, type Tools } from "./planner";
-import { fieldInstructions, fieldSet, withGlossary } from "./planningFields";
+import {
+  type Action,
+  type Clarification,
+  choose,
+  chooseFields,
+  type Step,
+  type Tools,
+} from "./planner";
+import { fieldInstructions, fieldSet } from "./planningFields";
 import { onDevice, type Provider } from "./provider";
-import { compareSchedules, type Entry, type Field, type Finding } from "./schedule";
+import { compareSchedules, type Entry, type Field, type Finding, fieldNames } from "./schedule";
+import { publicationGoal, scopeEvidence } from "./scope";
 import { CheckError } from "./transport";
 
 export type Proof = { id: string; kind: "calendar" | "sheet"; eligible: string[] };
@@ -39,54 +47,135 @@ export type Decide = (
   signal: AbortSignal,
 ) => Promise<Action>;
 
-const publications: Record<string, string> = {
-  Website: "web, site, page, HTML",
-  Calendar: "ICS, invitation, download",
-  Sheet: "spreadsheet, workbook",
-};
-function publicationGoal(goal: string, tools: Tools) {
-  const spec = tools.get("investigate");
-  if (!spec || typeof spec === "string") return goal;
-  const labels = spec.targets.filter((label) => label !== "all");
-  if (labels.length < 2) return goal;
-  const entries = Object.fromEntries(
-    labels.map((label) => {
-      const kind = label.replace(/ \d+$/, "");
-      return [label, [kind, publications[kind]].filter(Boolean).join(", ")];
-    }),
-  );
-  return withGlossary(
-    goal,
-    entries,
-    "Publication mentioned",
-    tools.has("review") ? "" : "default to all if no source is named.",
+type Reporter = (line: string, alternative?: readonly Field[]) => void;
+
+async function classifyIntent(provider: Provider, goal: string, signal: AbortSignal) {
+  const tools: Tools = new Map([
+    ["audit", "Compare accuracy"],
+    ["clarify", "Different or unknown task"],
+  ]);
+  const prompt = `Classify the requested task. Only audit for checking consistency, comparing data or reviewing for errors. For all other tasks and vague requests use clarify.
+Check the public agenda -> {"tool":"audit"}
+Compose an invitation -> {"tool":"clarify"}
+Anything inconsistent? -> {"tool":"audit"}
+Make a reservation -> {"tool":"clarify"}
+Look for discrepancies -> {"tool":"audit"}
+I have a question -> {"tool":"clarify"}`;
+  return choose(provider, goal, "", [], tools, signal, undefined, prompt);
+}
+
+async function corroborate(
+  provider: Provider,
+  goal: string,
+  signal: AbortSignal,
+  target: string,
+  fields: Field[],
+  other: { target: string; fields: Field[] },
+  excluded: string[],
+) {
+  const describe = (publication: string, attributes: Field[]) =>
+    (publication === "all" ? "all publications" : publication) +
+    " / " +
+    (attributes.length === fieldNames.length ? "all attributes" : attributes.join(", "));
+  const candidate = describe(target, fields);
+  const alternatives = [candidate, describe(other.target, other.fields)].sort();
+  const tools: Tools = new Map();
+  tools.set("select", { description: "Best interpretation", targets: ["A", "B"] });
+  tools.set("clarify", "Neither fits or meaning uncertain");
+  const prompt = [
+    "Independently interpret the schedule request. Select A or B by meaning, or clarify if unclear.",
+    "Use all publications unless the request limits the source. Never include an excluded publication or attribute.",
+    "An unrestricted comparison covers all attributes. Names mean title, times mean start and end unless limited, venues mean location and cancellations mean status.",
+    ...(excluded.length ? ["Possible exclusions: " + excluded.join(", ")] : []),
+    "A: " + alternatives[0],
+    "B: " + alternatives[1],
+  ].join("\n");
+  const check = await choose(provider, goal, "", [], tools, signal, undefined, prompt);
+  signal.throwIfAborted();
+  return (
+    check.tool === "select" && check.target === (candidate === alternatives[0] ? "A" : "B")
   );
 }
 
 export const modelDecider =
-  (
-    provider: Provider,
-    report?: (line: string, alternative?: readonly Field[]) => void,
-  ): Decide =>
+  (provider: Provider, report?: Reporter): Decide =>
   async (goal, context, steps, tools, signal) => {
-    const request = onDevice(provider) && !steps.length ? publicationGoal(goal, tools) : goal;
+    const spec = tools.get("investigate");
+    const local = onDevice(provider) && !steps.length && spec && typeof spec !== "string";
+    if (!local) return choose(provider, goal, "", steps, tools, signal, undefined, context);
+    const labels = spec.targets.filter((label) => label !== "all");
+    const previous = tools.has("review");
+    const evidence = scopeEvidence(goal, labels);
+    if (evidence.unspecified && !previous) {
+      report?.("Checking whether the request calls for a schedule comparison");
+      const intent = await classifyIntent(provider, goal, signal);
+      signal.throwIfAborted();
+      if (intent.tool !== "audit") return intent;
+      context +=
+        "Treat a request to assess accuracy or find problems as an investigation, even without specific criteria. Distinguish a general review from individual attributes. Use clarify for unrelated tasks or missing intent.";
+    }
+    const request = publicationGoal(goal, labels, previous);
     const first = await choose(provider, request, "", steps, tools, signal, undefined, context);
-    if (!onDevice(provider) || steps.length || first.tool !== "investigate" || !first.fields)
-      return first;
+    if (first.tool !== "investigate" || !first.fields || !first.target) return first;
     signal.throwIfAborted();
-    report?.("Checking the requested fields separately");
-    const fields = await chooseFields(provider, goal, signal, () =>
-      report?.("Conflicting scope · asking for individual fields"),
+    const clarify = (reason: Clarification) => {
+      report?.("Clarification needed · " + reason);
+      return { tool: "clarify", clarification: reason };
+    };
+    if (!evidence.target) return clarify("publications");
+    if (!evidence.fields.length) return clarify("fields");
+
+    report?.(
+      evidence.complement
+        ? "Checking excluded fields separately"
+        : "Checking the requested fields separately",
     );
-    if (first.fields.join() !== fields.join())
+    const second = await chooseFields(
+      provider,
+      goal,
+      signal,
+      () => report?.("Conflicting scope · asking for individual fields"),
+      evidence.complement,
+    );
+    signal.throwIfAborted();
+    if (!second.length) return clarify("fields");
+    const expected = evidence.fields.join();
+    const mismatch = first.fields.join() !== second.join();
+    const firstSupported = first.fields.join() === expected;
+    const secondSupported = second.join() === expected;
+    const checkSource = first.target !== evidence.target;
+    const checkFields = !secondSupported && !firstSupported && (evidence.explicit || mismatch);
+    const fields = secondSupported || !firstSupported ? second : first.fields;
+    const proposed = checkFields ? evidence.fields : fields;
+    if (checkSource || checkFields) {
+      report?.("Verifying conflicting interpretations of the request");
+      const confirmed = await corroborate(
+        provider,
+        goal,
+        signal,
+        evidence.target,
+        proposed,
+        {
+          target: first.target,
+          fields,
+        },
+        evidence.excluded,
+      );
+      if (!confirmed)
+        return clarify(checkSource ? (checkFields ? "scope" : "publications") : "fields");
+    }
+    if (checkSource)
+      report?.("Publication selection revised · " + first.target + " to " + evidence.target);
+    if (mismatch || checkFields)
       report?.(
         "Field selections differed · " +
           first.fields.join(", ") +
           " versus " +
-          fields.join(", "),
-        first.fields,
+          second.join(", ") +
+          (checkFields ? " · verified " + proposed.join(", ") : ""),
+        first.fields.join() === proposed.join() ? second : first.fields,
       );
-    return { ...first, fields };
+    return { ...first, target: evidence.target, fields: proposed };
   };
 function followUps(report: Report) {
   const plans = new Map<string, Plan>();
@@ -211,7 +300,11 @@ export type Run = {
   signal: AbortSignal;
   decide: Decide | null;
   previous?: Report;
-  permit: (plan: Plan, signal: AbortSignal) => Promise<Plan | null>;
+  permit: (
+    plan: Plan,
+    signal: AbortSignal,
+    clarification?: Clarification,
+  ) => Promise<Plan | null>;
   log: (text: string) => void;
 };
 export async function investigateSources(run: Run, replay?: Plan): Promise<Report> {
@@ -267,21 +360,26 @@ export async function investigateSources(run: Run, replay?: Plan): Promise<Repor
         };
       }
       const fields = choice.fields;
-      const proposal: Plan | undefined = !run.decide
-        ? { targets: [], fields: [] }
-        : choice.tool === "recheck" && choice.target
-          ? pending.get(choice.target)
-          : choice.tool === "investigate" && fields && choice.target
-            ? { targets: choice.target === "all" ? labels : [choice.target], fields }
-            : undefined;
+      const clarification = choice.tool === "clarify" ? choice.clarification : undefined;
+      const proposal: Plan | undefined =
+        !run.decide || clarification
+          ? { targets: [], fields: [] }
+          : choice.tool === "recheck" && choice.target
+            ? pending.get(choice.target)
+            : choice.tool === "investigate" && fields && choice.target
+              ? { targets: choice.target === "all" ? labels : [choice.target], fields }
+              : undefined;
       if (!proposal) throw Error("Specify the publications and fields to compare.");
-      const approved = await budget.decide(() => run.permit(proposal, signal));
+      const approved = await budget.decide(() => run.permit(proposal, signal, clarification));
       if (!approved) throw Error("Access declined. No sources contacted.");
       if (!fieldSet.safeParse(approved.fields).success) throw Error("Invalid fields.");
       plan = approved;
       run.log("Approved · " + plan.targets.join(", ") + " · " + plan.fields.join(", "));
       if (run.decide)
-        steps.push({ ...choice, result: { sources: plan.targets, fields: plan.fields } });
+        steps.push({
+          ...(clarification ? { tool: "investigate" } : choice),
+          result: { sources: plan.targets, fields: plan.fields },
+        });
     }
     signal.throwIfAborted();
     const selected = run.sources.filter((s) => plan.targets.includes(s.label));

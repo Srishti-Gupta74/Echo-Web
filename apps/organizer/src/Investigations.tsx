@@ -6,6 +6,7 @@ import { initial, names, type Spec, source } from "./connections";
 import { Findings } from "./Findings";
 import css from "./Investigations.module.css";
 import { Monitor } from "./Monitor";
+import type { Clarification } from "./planner";
 import type { Provider } from "./provider";
 import { Settings } from "./Settings";
 import { SourceEditor } from "./SourceEditor";
@@ -14,6 +15,7 @@ import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
 type Permission = {
+  clarification: Clarification | undefined;
   goal: string;
   alternative: readonly string[] | undefined;
   plan: Plan;
@@ -32,11 +34,21 @@ function Consent({ request }: { request: Permission }) {
   }, []);
   return (
     <dialog ref={ref} aria-labelledby="permission" onCancel={() => request.answer(null)}>
-      <h2 id="permission">Allow this investigation?</h2>
+      <h2 id="permission">
+        {request.clarification === "publications"
+          ? "Which publications should I check?"
+          : request.clarification === "fields"
+            ? "Which fields should I compare?"
+            : request.clarification
+              ? "What should I compare?"
+              : "Allow this investigation?"}
+      </h2>
       <p>
-        {!request.goal
-          ? "Select the publications and fields to check. This check makes no model calls."
-          : "Review the model’s selections. Change the scope before allowing any reads."}
+        {request.clarification
+          ? "I couldn't verify the scope of your request. Choose the publications and fields below. No sources have been read."
+          : !request.goal
+            ? "Select the publications and fields to check. This check makes no model calls."
+            : "Review the model’s selections. Change the scope before allowing any reads."}
       </p>
       {request.goal && (
         <p>
@@ -45,8 +57,8 @@ function Consent({ request }: { request: Permission }) {
       )}
       {request.alternative && (
         <p role="status" className={css.draft}>
-          The planner and field check suggested different scopes. The first suggested{" "}
-          <b>{request.alternative.join(", ")}</b>. The independent field check suggested{" "}
+          The checks suggested different scopes. One interpretation was{" "}
+          <b>{request.alternative.join(", ")}</b>. The proposed comparison covers{" "}
           <b>{request.plan.fields.join(", ")}</b>. Review the checkboxes below.
         </p>
       )}
@@ -202,7 +214,7 @@ export default function Investigations({
           : null,
         log: trace,
         ...(report ? { previous: report } : {}),
-        permit: (plan, limit) =>
+        permit: (plan, limit, clarification) =>
           new Promise((resolve) => {
             const answer = (allow: Plan | null) => {
               limit.removeEventListener("abort", cancel);
@@ -212,7 +224,15 @@ export default function Investigations({
             const cancel = () => answer(null);
             if (limit.aborted) return cancel();
             limit.addEventListener("abort", cancel, { once: true });
-            setPermission({ goal: requestGoal, alternative, plan, reference, sources, answer });
+            setPermission({
+              goal: requestGoal,
+              alternative,
+              plan,
+              reference,
+              sources,
+              answer,
+              clarification,
+            });
           }),
       });
       if (!signal.aborted) {

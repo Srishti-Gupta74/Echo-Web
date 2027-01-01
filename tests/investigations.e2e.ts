@@ -107,7 +107,7 @@ test("recovers omitted fields without widening the publication list", async ({ p
   await click("Investigate →");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Check event names, dates and places on the calendar");
-  await expect(dialog.getByRole("status")).toContainText("first suggested title");
+  await expect(dialog.getByRole("status")).toContainText("One interpretation was title");
   await expect(dialog.getByRole("checkbox", { name: /Calendar 2/ })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: /Website 1/ })).not.toBeChecked();
   for (const name of ["title", "start", "end", "location"])
@@ -187,8 +187,112 @@ test("recurring reads are opt-in, bounded to the plan and revocable", async ({ p
 });
 test("corrects the model scope before any contact", async ({ page }) => {
   const actions = [
+    { tool: "audit" },
     { tool: "investigate", target: "all", fields: ["all"] },
     { fields: ["everything"] },
+    { tool: "read", target: "Website 1" },
+    { tool: "finish" },
+  ];
+  const visited: string[] = [];
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(actions.shift()) } }] },
+    }),
+  );
+  await page.route("http://127.0.0.1:5176/read", (route) => {
+    visited.push(route.request().postDataJSON().url);
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { rows: [{ title: "Talk", location: "Stage", evidence: "Listing" }], skipped: 0 },
+    });
+  });
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page.getByLabel("Schedule with headers").fill("title,location\nTalk,Stage");
+  await click("+ Add publication");
+  const urls = page.getByLabel("Public HTTPS URL");
+  await urls.nth(0).fill("https://events.example/page");
+  await urls.nth(1).fill("https://events.example/feed");
+  await click("Model settings");
+  await click("Use second local model");
+  await page
+    .getByLabel("Investigation goal")
+    .fill("Compare everything across all publications.");
+  await click("Investigate →");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: /^Calendar 2/ }).uncheck();
+  for (const name of ["title", "start", "end", "status", "location"])
+    await dialog.getByRole("checkbox", { name, exact: true }).uncheck();
+  await expect(dialog.getByText("Allow this plan")).toBeDisabled();
+  expect(visited).toEqual([]);
+  await dialog.getByRole("checkbox", { name: "location" }).check();
+  await click("Allow this plan");
+  await expect(page.getByText("Checked fields agree")).toBeVisible();
+  expect(visited).toEqual(["https://events.example/page"]);
+  await page.getByText("Monitor these sources").click();
+  await expect(page.getByText("Monitor these sources").locator("..")).not.toContainText(
+    "Calendar 2",
+  );
+});
+
+test("keeps sources untouched when a publication question is dismissed", async ({ page }) => {
+  let reads = 0;
+  await page.route("http://127.0.0.1:5176/**", (route) => {
+    reads++;
+    return route.abort();
+  });
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                tool: "investigate",
+                target: "Website 1",
+                fields: ["title"],
+              }),
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/#investigate");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("combobox", { name: "Reference" }).selectOption("csv");
+  await page.getByLabel("Schedule with headers").fill("title,location\nWalk,Park");
+  await click("+ Add publication");
+  await page.getByRole("combobox", { name: "Publication 2" }).selectOption("web");
+  const urls = page.getByLabel("Public HTTPS URL");
+  await urls.nth(0).fill("https://events.example/first");
+  await urls.nth(1).fill("https://events.example/second");
+  await click("Model settings");
+  await click("Use second local model");
+  const goal = page.getByLabel("Investigation goal");
+  await goal.fill("Compare titles on the website");
+  await click("Investigate →");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("Which publications should I check?");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(dialog.getByText("Allow this plan")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(goal).toHaveValue("Compare titles on the website");
+  await expect(page.getByRole("alert")).toContainText("Access declined");
+  expect(reads).toBe(0);
+});
+
+test("asks for a fresh selection when verification fails before any contact", async ({
+  page,
+}) => {
+  const actions = [
+    { tool: "investigate", target: "all", fields: ["all"] },
+    { fields: ["everything"] },
+    { tool: "clarify" },
     { tool: "read", target: "Website 1" },
     { tool: "finish" },
   ];
@@ -219,9 +323,10 @@ test("corrects the model scope before any contact", async ({ page }) => {
   await page.getByLabel("Investigation goal").fill("Where is it on the website?");
   await click("Investigate →");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("checkbox", { name: /^Calendar 2/ }).uncheck();
-  for (const name of ["title", "start", "end", "status", "location"])
-    await dialog.getByRole("checkbox", { name, exact: true }).uncheck();
+  await expect(dialog).toHaveAccessibleName("What should I compare?");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(dialog.getByText("Allow this plan")).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /^Website 1/ }).check();
   await expect(dialog.getByText("Allow this plan")).toBeDisabled();
   expect(visited).toEqual([]);
   await dialog.getByRole("checkbox", { name: "location" }).check();
@@ -238,6 +343,7 @@ test("rechecks only the publications and fields implicated by prior evidence", a
   page,
 }) => {
   const actions = [
+    { tool: "audit" },
     { tool: "investigate", target: "all", fields: ["all"] },
     { fields: ["everything"] },
     { tool: "read", target: "CSV feed 1" },

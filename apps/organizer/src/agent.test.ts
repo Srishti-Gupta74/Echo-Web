@@ -192,3 +192,23 @@ it("requires an explicit manual scope and never retries on its own", async () =>
   expect(failed).toHaveBeenCalledTimes(1);
   expect(decide).not.toHaveBeenCalled();
 });
+it("requires an explicit selection after clarification and keeps a refusal read-free", async () => {
+  const { run, read } = trial([{ tool: "clarify", clarification: "fields" }]);
+  const permit = vi.fn<Run["permit"]>(async () => null);
+  run.permit = permit;
+  await expect(investigateSources(run)).rejects.toThrow("declined");
+  expect(permit).toHaveBeenCalledWith(
+    { targets: [], fields: [] },
+    expect.any(AbortSignal),
+    "fields",
+  );
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("stops unrelated requests without offering a read", async () => {
+  const { run, read } = trial([{ tool: "clarify" }]);
+  run.permit = vi.fn();
+  await expect(investigateSources(run)).rejects.toThrow("Specify");
+  expect(run.permit).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});

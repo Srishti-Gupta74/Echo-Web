@@ -17,7 +17,14 @@ import { type Field, fieldNames } from "./schedule";
 import { streamedCompletion } from "./stream";
 import { CheckError, readJson, readText } from "./transport";
 
-export type Action = { tool: string; target?: string; channel?: string; fields?: Field[] };
+export type Clarification = "publications" | "fields" | "scope";
+export type Action = {
+  tool: string;
+  target?: string;
+  channel?: string;
+  fields?: Field[];
+  clarification?: Clarification;
+};
 export type Step = Action & { result: unknown };
 export type Tools = Map<
   string,
@@ -207,6 +214,7 @@ export async function chooseFields(
   goal: string,
   signal: AbortSignal,
   onRetry?: () => void,
+  complement = false,
 ) {
   if (!onDevice(provider)) throw new CheckError("Field checks require a local model.");
   const options = (prompt: string, content: string, schema: object) => ({
@@ -228,6 +236,21 @@ export async function chooseFields(
       },
     },
   });
+  if (complement) {
+    const prompt = [
+      "Identify only the event attributes that the user wants to OMIT. Never return attributes they want to keep.",
+      "Use title for name, start and end for hours or dates, location for venue, status for cancellation.",
+      'Omit the room -> {"fields":["location"]}',
+      'Skip the hours and name -> {"fields":["start","end","title"]}',
+    ].join("\n");
+    const omitted = await request(
+      provider,
+      options(prompt, goal, individualSchema),
+      signal,
+      (input) => z.strictObject({ fields: fieldSet }).parse(input).fields,
+    );
+    return fieldNames.filter((name) => !omitted.includes(name));
+  }
   const fields = await request(
     provider,
     options(fieldPrompt, withGlossary(goal), conceptSchema),

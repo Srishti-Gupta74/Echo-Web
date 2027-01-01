@@ -4,6 +4,7 @@ import { choose, chooseFormat } from "./planner";
 import { withGlossary } from "./planningFields";
 import { deviceModel, provider } from "./provider";
 import { fieldNames } from "./schedule";
+import { scopeEvidence } from "./scope";
 
 const visitor = provider("https://model.example/v1", "trial", crypto.randomUUID());
 const tools = new Map([["finish", "Report the observations"]]);
@@ -126,14 +127,36 @@ const response = (action: unknown) =>
 const propose = (
   config = visitor,
   report?: (line: string, alternative?: readonly string[]) => void,
+  goal = "Compare the calendar title",
 ) =>
   modelDecider(config, report)(
-    "Compare the selected details",
+    goal,
     scope.context,
     [],
     scope.tools,
     new AbortController().signal,
   );
+
+it("preserves the selected publication across field subsets, complements and conflicts", () => {
+  const kinds = ["Website", "Sheet", "Calendar", "CSV feed", "File"];
+  const list = new Intl.ListFormat("en");
+  for (let size = 1; size <= kinds.length; size++) {
+    const labels = kinds.slice(0, size).map((name, i) => name + " " + (i + 1));
+    for (const target of labels) {
+      for (let mask = 1; mask < 2 ** fieldNames.length; mask++) {
+        const fields = fieldNames.filter((_, i) => mask & (1 << i));
+        const except = fieldNames.filter((name) => !fields.includes(name));
+        const attributes = list.format(fields);
+        const goal = "Compare " + attributes + " on " + target;
+        expect(scopeEvidence(goal, labels)).toMatchObject({ target, fields });
+        expect(
+          scopeEvidence("Audit " + target + " without " + attributes, labels),
+        ).toMatchObject({ target, fields: except });
+        expect(scopeEvidence(goal + " but ignore " + fields[0], labels).fields).toEqual([]);
+      }
+    }
+  }
+});
 
 it("represents every nonempty set of schedule fields with either response format", async () => {
   const fetch = vi.fn();
@@ -159,7 +182,9 @@ it("represents every nonempty set of schedule fields with either response format
       .mockResolvedValueOnce(response(plan(reversed)))
       .mockResolvedValueOnce(response({ fields }));
     const report = vi.fn();
-    expect(await propose(deviceModel, report)).toEqual(plan(fields));
+    expect(await propose(deviceModel, report, "Compare calendar " + fields.join(", "))).toEqual(
+      plan(fields),
+    );
     expect(report).toHaveBeenCalledTimes(1);
   }
 });
@@ -187,10 +212,13 @@ it("rejects empty, unknown, duplicate and contradictory field sets", async () =>
 it("expands a complete audit only when the field model selects it", async () => {
   const send = vi
     .fn()
+    .mockResolvedValueOnce(response({ tool: "audit" }))
     .mockResolvedValueOnce(response(plan(["title"])))
     .mockResolvedValueOnce(response({ fields: ["everything"] }));
   vi.stubGlobal("fetch", send);
-  expect(await propose(deviceModel)).toEqual(plan(fieldNames));
+  expect(await propose(deviceModel, undefined, "Compare the calendar")).toEqual(
+    plan(fieldNames),
+  );
 });
 
 it("keeps glossary hints advisory and separates source and attribute context", async () => {
@@ -229,20 +257,25 @@ it("keeps unspecified scope advisory and allows clarification without a field ca
   const goal = "Look for mismatches";
   const send = vi
     .fn()
-    .mockResolvedValueOnce(response(plan(["end"])))
+    .mockResolvedValueOnce(response({ tool: "audit" }))
+    .mockResolvedValueOnce(response({ ...plan(["end"]), target: "all" }))
     .mockResolvedValueOnce(response({ fields: ["end"] }))
     .mockResolvedValueOnce(response({ tool: "clarify" }));
   vi.stubGlobal("fetch", send);
   const decide = modelDecider(deviceModel);
   const signal = new AbortController().signal;
-  expect(await decide(goal, scope.context, [], scope.tools, signal)).toEqual(plan(["end"]));
+  expect(await decide(goal, scope.context, [], scope.tools, signal)).toEqual({
+    ...plan(["end"]),
+    target: "all",
+  });
   const prompts = send.mock.calls.map(([, init]) => JSON.parse(init.body).messages[1].content);
-  expect(prompts[0]).toContain(goal + "\nPublication mentioned: default to all");
-  expect(prompts[1]).toContain(goal + "\nRelevant concepts: unspecified");
+  expect(prompts[0]).toBe(goal + " ->");
+  expect(prompts[1]).toContain(goal + "\nPublication mentioned: default to all");
+  expect(prompts[2]).toContain(goal + "\nRelevant concepts: unspecified");
   expect(await decide("Help me write a story", scope.context, [], scope.tools, signal)).toEqual(
     { tool: "clarify" },
   );
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(4);
 });
 
 it("keeps a single time boundary when the model limits a request", async () => {
@@ -251,7 +284,7 @@ it("keeps a single time boundary when the model limits a request", async () => {
     .mockResolvedValueOnce(response(plan(["start", "end"])))
     .mockResolvedValueOnce(response({ fields: ["end"] }));
   vi.stubGlobal("fetch", send);
-  const goal = "Check just the end time";
+  const goal = "Check just the end time on the calendar";
   expect(
     await modelDecider(deviceModel)(
       goal,
@@ -271,7 +304,7 @@ it("retries a mixed full and partial scope once with individual fields only", as
     .mockResolvedValueOnce(response({ fields: ["location", "title", "start", "end"] }));
   vi.stubGlobal("fetch", send);
   const report = vi.fn();
-  const goal = "Compare the entire record apart from cancellation";
+  const goal = "Compare calendar names, times and venues";
   expect(
     await modelDecider(deviceModel, report)(
       goal,
@@ -353,4 +386,122 @@ it("checks fresh comparisons after a report but never expands a review into a ne
     "Show the evidence ->",
   );
   expect(send).toHaveBeenCalledTimes(3);
+});
+async function decideFor(goal: string, labels: string[], replies: unknown[]) {
+  const send = vi.fn(async () => response(replies.shift()));
+  vi.stubGlobal("fetch", send);
+  const { context, tools } = opening(labels);
+  const result = await modelDecider(deviceModel)(
+    goal,
+    context,
+    [],
+    tools,
+    new AbortController().signal,
+  );
+  return { result, send };
+}
+
+it.each([
+  ["Verify a calendar", ["Calendar 1", "Calendar 2"]],
+  ["Compare room on Website 3", ["Website 1", "Calendar 2"]],
+  ["Inspect the sheet", ["Website 1", "Calendar 2"]],
+  ["Check the calendar but ignore the calendar", ["Calendar 2"]],
+  ["Check both the page and the sheet", ["Website 1", "Calendar 2", "Sheet 3"]],
+] as [string, string[]][])("asks which publication for %s", async (goal, labels) => {
+  const { result, send } = await decideFor(goal + " for titles", labels, [plan(["title"])]);
+  expect(result).toEqual({ tool: "clarify", clarification: "publications" });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("asks about a conflicting attribute before taking any further action", async () => {
+  const { result, send } = await decideFor(
+    "Check the venue but skip location",
+    ["Calendar 2"],
+    [plan(["location"])],
+  );
+  expect(result).toEqual({ tool: "clarify", clarification: "fields" });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("can retain the first choice when the field check reintroduces an exclusion", async () => {
+  const { result, send } = await decideFor(
+    "Ignore the hours. Verify title and venue in the calendar",
+    ["Calendar 2"],
+    [plan(["location", "title"]), { fields: ["location", "title", "time"] }],
+  );
+  expect(result).toEqual(plan(["title", "location"]));
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it.each(["A", "B", "unclear"])(
+  "uses an independent review of an overbroad source selection (%s)",
+  async (verdict) => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(response({ ...plan(["location"]), target: "all" }))
+      .mockResolvedValueOnce(response({ fields: ["location"] }))
+      .mockResolvedValueOnce(
+        response(
+          verdict === "unclear" ? { tool: "clarify" } : { tool: "select", target: verdict },
+        ),
+      );
+    vi.stubGlobal("fetch", send);
+    const goal = "Compare the rooms on the calendar. Skip the web page.";
+    const result = await modelDecider(deviceModel)(
+      goal,
+      scope.context,
+      [],
+      scope.tools,
+      new AbortController().signal,
+    );
+    const review = JSON.parse(send.mock.calls[2]?.[1].body).messages;
+    expect(review[0].content).toContain("A: Calendar 2 / location");
+    expect(review[0].content).toContain("B: all publications / location");
+    expect(review[1].content).toBe(goal + " ->");
+    expect(result).toEqual(
+      verdict === "A" ? plan(["location"]) : { tool: "clarify", clarification: "publications" },
+    );
+    expect(send).toHaveBeenCalledTimes(3);
+  },
+);
+
+it("requires confirmation for a new field set even after two identical proposals", async () => {
+  const { result } = await decideFor(
+    "Verify rooms except for session titles",
+    ["Calendar 2"],
+    [plan(["end"]), { fields: ["end"] }, { tool: "select", target: "B" }],
+  );
+  expect(result).toEqual(plan(["location"]));
+});
+
+it("fails closed if a reviewer returns an unoffered choice", async () => {
+  await expect(
+    decideFor(
+      "Verify rooms",
+      ["Calendar 2"],
+      [plan(["title"]), { fields: ["title"] }, { tool: "select", target: "C" }],
+    ),
+  ).rejects.toThrow("invalid tool");
+});
+it("extracts omissions independently before taking the complement", async () => {
+  const { result, send } = await decideFor(
+    "Audit calendar events apart from date and room",
+    ["Calendar 2"],
+    [plan(["all"]), { fields: ["location", "end", "start"] }],
+  );
+  expect(result).toEqual(plan(["title", "status"]));
+  const request = vi.mocked(fetch).mock.calls[1]?.[1];
+  const { messages } = JSON.parse(String(request?.body));
+  expect(messages[0].content).toContain("OMIT");
+  expect(messages[1].content).not.toMatch(/Relevant concepts|Calendar 2/);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("never treats a model excluding every field as a full audit", async () => {
+  const { result } = await decideFor(
+    "Check everything except time",
+    ["Calendar 2"],
+    [plan(["all"]), { fields: fieldNames }],
+  );
+  expect(result).toEqual({ tool: "clarify", clarification: "fields" });
 });
