@@ -55,7 +55,12 @@ function publicationGoal(goal: string, tools: Tools) {
       return [label, [kind, publications[kind]].filter(Boolean).join(", ")];
     }),
   );
-  return withGlossary(goal, entries, "Publication mentioned");
+  return withGlossary(
+    goal,
+    entries,
+    "Publication mentioned",
+    tools.has("review") ? "" : "default to all if no source is named.",
+  );
 }
 
 export const modelDecider =

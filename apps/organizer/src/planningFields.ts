@@ -52,35 +52,50 @@ const glossary: Record<Concept, string> = {
 };
 
 function terms(text: string) {
-  return (
-    " " +
-    (text.toLowerCase().match(/[a-z]{3,}|\d+/g) ?? [])
-      .map((word) => word.replace(/(?<![su])s$/, ""))
-      .join(" ") +
-    " "
+  return (text.toLowerCase().match(/[a-z]{3,}|\d+/g) ?? []).map((word) =>
+    word.replace(/(?<![su])s$/, ""),
   );
 }
 
+function boundaryTerms(field: "start" | "end") {
+  const forms = [field + "ing", ...glossary[field].split(", ")];
+  return [...forms, ...[field, ...forms].map((name) => name + " time")].join(", ");
+}
+
+const fieldIndex = {
+  ...glossary,
+  start: boundaryTerms("start"),
+  end: boundaryTerms("end"),
+};
+
 export function withGlossary(
   goal: string,
-  entries: Record<string, string> = glossary,
+  entries: Record<string, string> = fieldIndex,
   heading = "Relevant concepts",
+  fallback = "unspecified. Consider a full comparison if no criteria are requested.",
 ) {
   const query = terms(goal);
-  const matches = Object.entries(entries)
-    .flatMap(([name, description]) =>
-      [name, ...description.split(", ")].map((term) => ({ name, phrase: terms(term) })),
-    )
-    .filter(({ phrase }) => phrase.trim() && query.includes(phrase));
-  const hints = new Set(
-    matches
-      .filter(
-        ({ phrase }) =>
-          !matches.some((other) => other.phrase !== phrase && other.phrase.includes(phrase)),
-      )
-      .map((match) => match.name),
-  );
-  return hints.size ? goal + "\n" + heading + ": " + [...hints].join(", ") : goal;
+  const matches: { name: string; start: number; end: number }[] = [];
+  for (const [name, description] of Object.entries(entries)) {
+    for (const term of [name, ...description.split(", ")]) {
+      const phrase = terms(term);
+      if (!phrase.length) continue;
+      for (let start = 0; start + phrase.length <= query.length; start++) {
+        if (phrase.every((word, i) => query[start + i] === word))
+          matches.push({ name, start, end: start + phrase.length });
+      }
+    }
+  }
+  const hints = new Set<string>();
+  for (const { name, start, end } of matches) {
+    const covered = matches.some(
+      (other) =>
+        other.start <= start && other.end >= end && other.end - other.start > end - start,
+    );
+    if (!covered) hints.add(name);
+  }
+  const hint = hints.size ? [...hints].join(", ") : fallback;
+  return hint ? goal + "\n" + heading + ": " + hint : goal;
 }
 
 const examples: [string, Concept[]][] = [

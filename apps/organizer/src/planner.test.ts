@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { modelDecider, opening } from "./agent";
 import { choose, chooseFormat } from "./planner";
+import { withGlossary } from "./planningFields";
 import { deviceModel, provider } from "./provider";
 import { fieldNames } from "./schedule";
 
@@ -210,6 +211,40 @@ it("keeps glossary hints advisory and separates source and attribute context", a
   ]);
 });
 
+it.each([
+  ["opening time", "start"],
+  ["finish times", "end"],
+  ["starting times", "start"],
+  ["ending time", "end"],
+  ["Starting times and ending times", "start, end"],
+  ["start and end times", "start, end"],
+  ["closing time and hours", "time, end"],
+  ["building name and event name", "title, location"],
+  ["event name and building name", "title, location"],
+])("keeps the most specific hint at each occurrence in %s", (goal, hints) => {
+  expect(withGlossary(goal)).toBe(goal + "\nRelevant concepts: " + hints);
+});
+
+it("keeps unspecified scope advisory and allows clarification without a field call", async () => {
+  const goal = "Look for mismatches";
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(response(plan(["end"])))
+    .mockResolvedValueOnce(response({ fields: ["end"] }))
+    .mockResolvedValueOnce(response({ tool: "clarify" }));
+  vi.stubGlobal("fetch", send);
+  const decide = modelDecider(deviceModel);
+  const signal = new AbortController().signal;
+  expect(await decide(goal, scope.context, [], scope.tools, signal)).toEqual(plan(["end"]));
+  const prompts = send.mock.calls.map(([, init]) => JSON.parse(init.body).messages[1].content);
+  expect(prompts[0]).toContain(goal + "\nPublication mentioned: default to all");
+  expect(prompts[1]).toContain(goal + "\nRelevant concepts: unspecified");
+  expect(await decide("Help me write a story", scope.context, [], scope.tools, signal)).toEqual(
+    { tool: "clarify" },
+  );
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
 it("keeps a single time boundary when the model limits a request", async () => {
   const send = vi
     .fn()
@@ -314,5 +349,8 @@ it("checks fresh comparisons after a report but never expands a review into a ne
   ).toEqual(plan(["title", "start", "end", "location"]));
   expect(report).toHaveBeenLastCalledWith(expect.stringContaining("differed"), ["title"]);
   expect(await decide("Show the evidence", context, [], tools, signal)).toEqual(review);
+  expect(JSON.parse(send.mock.calls[2]?.[1].body).messages[1].content).toBe(
+    "Show the evidence ->",
+  );
   expect(send).toHaveBeenCalledTimes(3);
 });
