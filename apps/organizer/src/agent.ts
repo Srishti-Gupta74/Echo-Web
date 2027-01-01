@@ -132,7 +132,7 @@ export const modelDecider =
     );
     const second = await chooseFields(
       provider,
-      goal,
+      evidence.phrasing,
       signal,
       () => report?.("Conflicting scope · asking for individual fields"),
       evidence.complement,

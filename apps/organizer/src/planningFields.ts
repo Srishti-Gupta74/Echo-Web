@@ -74,6 +74,13 @@ const fieldIndex = {
   end: boundaryTerms("end"),
 };
 
+const auditTerms = {
+  everything: glossary.everything
+    .split(", ")
+    .filter((term) => term !== "whole" && term !== "entire")
+    .join(", "),
+};
+
 export function mentions(goal: string, entries: Record<string, string> = fieldIndex) {
   const query = terms(goal);
   const matches: { name: string; start: number; end: number }[] = [];
@@ -105,6 +112,14 @@ export function withGlossary(
   fallback = "unspecified. Consider a full comparison if no criteria are requested.",
 ) {
   const hints = mentions(goal, entries);
+  // A quantity can describe the publications while the requested attributes remain narrow.
+  if (
+    entries === fieldIndex &&
+    hints.size > 1 &&
+    hints.has("everything") &&
+    !mentions(goal, auditTerms).size
+  )
+    hints.delete("everything");
   const hint = hints.size ? [...hints].join(", ") : fallback;
   return hint ? goal + "\n" + heading + ": " + hint : goal;
 }

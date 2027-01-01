@@ -236,27 +236,14 @@ export async function chooseFields(
       },
     },
   });
-  if (complement) {
-    const prompt = [
-      "Identify only the event attributes that the user wants to OMIT. Never return attributes they want to keep.",
-      "Use title for name, start and end for hours or dates, location for venue, status for cancellation.",
-      'Omit the room -> {"fields":["location"]}',
-      'Skip the hours and name -> {"fields":["start","end","title"]}',
-    ].join("\n");
-    const omitted = await request(
-      provider,
-      options(prompt, goal, individualSchema),
-      signal,
-      (input) => z.strictObject({ fields: fieldSet }).parse(input).fields,
-    );
-    return fieldNames.filter((name) => !omitted.includes(name));
-  }
+  const phrase = complement ? "Compare " + goal : goal;
   const fields = await request(
     provider,
-    options(fieldPrompt, withGlossary(goal), conceptSchema),
+    options(fieldPrompt, withGlossary(phrase), conceptSchema),
     signal,
     (input) => z.strictObject({ fields: interpretedFields }).parse(input).fields,
   );
+  if (complement) return fields ? fieldNames.filter((name) => !fields.includes(name)) : [];
   if (fields) return fields;
   signal.throwIfAborted();
   onRetry?.();

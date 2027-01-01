@@ -31,6 +31,9 @@ const exclusion =
 const clauseBoundary =
   /[.?!;\n]|\b(?:but|instead|then|however)\b|(?:,|\band\b|(?<!need )\bto\b)\s*(?=(?:please )?(?:check|verify|audit|compare|review|look|only|just|run)\b)/i;
 
+const separatedExclusion =
+  /\b(?:leav(?:e|ing)|keep(?:ing)?|set(?:ting)?) (?!out\b)((?:(?!\b(?:leave|keep|set)\b)[^.?!;])+?) (?:out|aside|alone|(?<!called )off)\b/gi;
+
 function evidence() {
   return { fields: new Set<Field>(), labels: new Set<string>() };
 }
@@ -54,15 +57,18 @@ export function scopeEvidence(goal: string, labels: string[]) {
     negative = evidence();
   let broad = false;
   let ambiguous = false;
+  const omissions: string[] = [];
   const normalized = goal.replaceAll("’", "'").replace(/\s+/g, " ");
-  for (const clause of normalized.split(clauseBoundary)) {
+  const phrasing = normalized.replace(separatedExclusion, "omit $1;");
+  for (const clause of phrasing.split(clauseBoundary)) {
     for (const [index, part] of clause.split(exclusion).entries()) {
       const exclude = index > 0;
       const concepts = collectFields(part, (exclude ? negative : positive).fields);
+      if (exclude && concepts.size) omissions.push(part.trim());
       if (!exclude && concepts.has("everything")) broad = true;
 
       const named = mentions(part, sources);
-      const excludedSource = (exclude && !concepts.size) || /\bleave\b.+\balone\b/i.test(part);
+      const excludedSource = exclude && !concepts.size;
       if (
         exclude &&
         !named.size &&
@@ -99,8 +105,11 @@ export function scopeEvidence(goal: string, labels: string[]) {
       !negative.fields.has(field),
   );
   const conflict =
-    !fields.length || [...positive.fields].some((field) => negative.fields.has(field));
+    /\b(?:not|don't|never) omit\b/i.test(phrasing) ||
+    !fields.length ||
+    [...positive.fields].some((field) => negative.fields.has(field));
   return {
+    phrasing: !positive.fields.size && negative.fields.size ? omissions.join(", ") : goal,
     target: ambiguous ? undefined : target,
     fields: conflict ? [] : fields,
     explicit: positive.fields.size > 0 || negative.fields.size > 0 || broad,

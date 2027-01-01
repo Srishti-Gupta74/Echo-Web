@@ -248,6 +248,10 @@ it.each([
   ["start and end times", "start, end"],
   ["closing time and hours", "time, end"],
   ["building name and event name", "title, location"],
+  ["rooms across the whole program", "location"],
+  ["titles for the entire weekend", "title"],
+  ["the whole record", "everything"],
+  ["every field except location", "location, everything"],
   ["event name and building name", "title, location"],
 ])("keeps the most specific hint at each occurrence in %s", (goal, hints) => {
   expect(withGlossary(goal)).toBe(goal + "\nRelevant concepts: " + hints);
@@ -492,8 +496,8 @@ it("extracts omissions independently before taking the complement", async () => 
   expect(result).toEqual(plan(["title", "status"]));
   const request = vi.mocked(fetch).mock.calls[1]?.[1];
   const { messages } = JSON.parse(String(request?.body));
-  expect(messages[0].content).toContain("OMIT");
-  expect(messages[1].content).not.toMatch(/Relevant concepts|Calendar 2/);
+  expect(messages[1].content).toContain("Compare date and room");
+  expect(messages[1].content).not.toMatch(/apart from|calendar/i);
   expect(send).toHaveBeenCalledTimes(2);
 });
 
@@ -502,6 +506,45 @@ it("never treats a model excluding every field as a full audit", async () => {
     "Check everything except time",
     ["Calendar 2"],
     [plan(["all"]), { fields: fieldNames }],
+  );
+  expect(result).toEqual({ tool: "clarify", clarification: "fields" });
+});
+
+it.each(fieldNames)(
+  "keeps a separated exclusion of %s out of the proposed plan",
+  async (field) => {
+    const labels = ["Calendar 2"];
+    const wanted = fieldNames.filter((name) => name !== field);
+    for (const request of [
+      "Leave " + field + " out",
+      "Set " + field + " aside",
+      "Keep " + field + " out of the comparison",
+    ]) {
+      const { result } = await decideFor(request, labels, [plan([field]), { fields: [field] }]);
+      expect(result).toEqual(plan(wanted));
+    }
+  },
+);
+
+it("does not reinstate an excluded publication when an attribute follows", () => {
+  const labels = ["Calendar 1", "Website 2"];
+  expect(scopeEvidence("Keep the site out of the room comparison", labels)).toMatchObject({
+    target: "Calendar 1",
+    fields: ["location"],
+    excluded: ["Website 2"],
+  });
+  expect(scopeEvidence("Keep title and leave the hours out", labels)).toMatchObject({
+    target: "all",
+    fields: ["title"],
+    excluded: ["start", "end"],
+  });
+});
+
+it("requests clarification for a negated omission", async () => {
+  const { result } = await decideFor(
+    "Don't leave the room out",
+    ["Calendar 2"],
+    [plan(["title"])],
   );
   expect(result).toEqual({ tool: "clarify", clarification: "fields" });
 });
