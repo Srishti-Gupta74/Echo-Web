@@ -45,6 +45,25 @@ export type PlanReporter = (
   otherSource?: string,
 ) => void;
 
+async function compareFields(goal: string, a: Field[], b: Field[], signal: AbortSignal) {
+  const [left, right] = [a.join(", "), b.join(", ")].sort();
+  const tools: Tools = new Map([
+    ["A", "First set"],
+    ["B", "Second set"],
+    ["clarify", "Neither or uncertain"],
+  ]);
+  const context = [
+    "Which set of attributes exactly answers the user's question? Ignore the publication. Interpret the meaning, including implicit constraints and exclusions.",
+    "title is the event name, location is the place, status is confirmation or cancellation. start and end are distinct boundaries. Check both only for a whole interval or a general time check.",
+    "Reject any set with extra or missing fields. Choose A, B or clarify when neither is exact or the intent is uncertain.",
+    "A = " + left,
+    "B = " + right,
+  ].join("\n");
+  const choice = await choose(pairedPlanner, goal, "", [], tools, signal, undefined, context);
+  signal.throwIfAborted();
+  return choice.tool === "A" ? left : choice.tool === "B" ? right : undefined;
+}
+
 export async function verifiedPlan(
   goal: string,
   context: string,
@@ -105,6 +124,21 @@ export async function verifiedPlan(
   if (review.tool !== "investigate" || !review.fields || !review.target) return ask("scope");
   const sourcesDiffer = first.target !== review.target;
   const expected = evidence.fields.join();
+  if (
+    !sourcesDiffer &&
+    first.target === evidence.target &&
+    first.fields.join() !== review.fields.join() &&
+    first.fields.join() !== expected &&
+    !evidence.excluded.length
+  ) {
+    report?.("Comparing field choices against the original request");
+    const selected = await compareFields(goal, first.fields, review.fields, signal);
+    if (!selected) return ask("fields");
+    const primary = selected === first.fields.join(", ");
+    const other = primary ? review.fields : first.fields;
+    report?.("Models differed · field review selected " + selected, other);
+    return primary ? first : review;
+  }
   if (
     evidence.explicit &&
     (first.target !== evidence.target || first.fields.join() !== expected) &&

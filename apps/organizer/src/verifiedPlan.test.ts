@@ -8,7 +8,8 @@ const room = plan("Calendar 1", ["location"]);
 const goal = "Check rooms on the calendar. Skip the website.";
 const ask = { tool: "clarify" };
 
-function simulate(first: unknown, second: unknown, counts = [4, 2]) {
+function simulate(first: unknown, second: unknown, counts = [4, 2], selection = "clarify") {
+  let planned = false;
   const send = vi.fn(async (url: string, init?: RequestInit) => {
     const index = url.startsWith(pairedPlanner.base) ? 0 : 1;
     const provider = index === 0 ? pairedPlanner : secondDeviceModel;
@@ -17,6 +18,11 @@ function simulate(first: unknown, second: unknown, counts = [4, 2]) {
         data: [{ id: provider.model, meta: { n_params: counts[index] } }],
       });
     if (!init?.body) throw Error();
+    if (index === 0 && planned)
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ tool: selection }) } }],
+      });
+    if (index === 0) planned = true;
     if (JSON.parse(String(init.body)).response_format.json_schema.name === "fields")
       return Response.json({
         choices: [{ message: { content: JSON.stringify({ fields: ["title"] }) } }],
@@ -119,6 +125,30 @@ it("rechecks the verifier's fields independently if only its publication is supp
   const body = JSON.parse(String(last?.[1]?.body));
   expect(body.response_format.json_schema.name).toBe("fields");
   expect(body.messages[1].content).not.toContain("Website 2");
+});
+
+it("resolves competing field sets in a fresh context without plan attribution", async () => {
+  const question = "Check when the event concludes on the calendar.";
+  const end = plan("Calendar 1", ["end"]);
+  const time = plan("Calendar 1", ["start", "end"]);
+  const send = simulate(end, time, [4, 2], "A");
+  await expect(decide(question)).resolves.toEqual(end);
+  const last = send.mock.calls.at(-1);
+  expect(last?.[0]).toContain("8193/");
+  const body = JSON.parse(String(last?.[1]?.body));
+  expect(body.messages[0].content).toContain("A = end\nB = start, end");
+  expect(body.messages[1].content).toEqual(question + " ->");
+  expect(body.messages[0].content).not.toMatch(/planner|verifier|model/i);
+  simulate(end, time, [4, 2], "B");
+  await expect(decide(question)).resolves.toEqual(time);
+  simulate(end, time);
+  await expect(decide(question)).resolves.toEqual({ ...ask, clarification: "fields" });
+});
+
+it("never uses semantic preference to overturn a recognized exclusion", async () => {
+  const send = simulate(plan("Calendar 1", ["location", "title"]), room, [4, 2], "A");
+  await expect(decide("Verify rooms on the calendar but omit titles")).resolves.toEqual(room);
+  expect(send).toHaveBeenCalledTimes(4);
 });
 
 it("keeps model follow-ups and actions after permission out of the verifier", async () => {
