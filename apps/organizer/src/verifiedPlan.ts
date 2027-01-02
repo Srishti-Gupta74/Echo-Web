@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type Action, type Clarification, choose, chooseFields, type Tools } from "./planner";
 import { withGlossary } from "./planningFields";
 import { type Provider, pairedPlanner, secondDeviceModel } from "./provider";
-import type { Field } from "./schedule";
+import { type Field, fieldNames } from "./schedule";
 import { publicationGoal, scopeEvidence } from "./scope";
 import { CheckError, readJson } from "./transport";
 
@@ -153,6 +153,21 @@ export async function verifiedPlan(
       evidence.complement,
     );
     signal.throwIfAborted();
+    if (
+      !sourcesDiffer &&
+      first.fields.join() === review.fields.join() &&
+      !evidence.excluded.length
+    ) {
+      if (
+        checked.join() !== first.fields.join() ||
+        evidence.fields.length === fieldNames.length
+      )
+        return ask("fields");
+      report?.(
+        "Both models and a separate field check agreed despite different glossary hints",
+      );
+      return first;
+    }
     if (checked.join() !== expected) return ask(sourcesDiffer ? "scope" : "fields");
     report?.(
       "Verifier rechecked fields · " + review.fields.join(", ") + " to " + checked.join(", "),

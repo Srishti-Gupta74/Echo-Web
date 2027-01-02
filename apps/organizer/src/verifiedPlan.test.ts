@@ -151,6 +151,24 @@ it("never uses semantic preference to overturn a recognized exclusion", async ()
   expect(send).toHaveBeenCalledTimes(4);
 });
 
+it("accepts corroborated interpretations of partial hints without expanding on a split vote", async () => {
+  const name = plan("Calendar 1", ["title"]);
+  const send = simulate(name, name);
+  const question = "Check what the room booking is called on the calendar";
+  await expect(decide(question)).resolves.toEqual(name);
+  expect(send).toHaveBeenCalledTimes(5);
+  simulate(room, room);
+  await expect(decide("Check the event title on the calendar")).resolves.toEqual({
+    ...ask,
+    clarification: "fields",
+  });
+  simulate(name, name);
+  await expect(decide("Check every detail on the calendar")).resolves.toEqual({
+    ...ask,
+    clarification: "fields",
+  });
+});
+
 it("keeps model follow-ups and actions after permission out of the verifier", async () => {
   const send = simulate({ tool: "review", target: "all" }, room);
   const { tools, context } = opening(labels, {
