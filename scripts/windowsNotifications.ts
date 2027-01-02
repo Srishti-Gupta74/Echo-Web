@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { z } from "zod";
 import type { Delivery } from "../apps/organizer/src/background.ts";
 import { sites } from "../apps/publication.ts";
 
@@ -15,6 +16,10 @@ $notifier=$manager::CreateToastNotifier($id)
 $null=[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime]
 $xml=New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml([Console]::ReadLine())
+$root=$xml.DocumentElement
+if ($root.GetAttribute('launch').StartsWith('google-chrome:') -and !(Test-Path 'Registry::HKEY_CLASSES_ROOT\google-chrome\shell\open\command')) {
+  $root.SetAttribute('launch',$root.GetAttribute('launch').Substring('google-chrome:'.Length))
+}
 $toast=[Windows.UI.Notifications.ToastNotification]::new($xml)
 $toast.Tag=[guid]::NewGuid().ToString('N').Substring(0,16)
 $toast.Group='EchoSchedules'
@@ -29,7 +34,7 @@ if ($manager::History.GetHistory($id) | Where-Object { $_.Group -eq $toast.Group
 }
 `;
 
-export function toastXml(count: number | "test") {
+export function toastXml(count: number | "test", alert?: string, chrome = false) {
   if (count !== "test" && (!Number.isSafeInteger(count) || count < 1)) throw Error();
   const title =
     count === "test"
@@ -37,20 +42,25 @@ export function toastXml(count: number | "test") {
       : count === 1
         ? "1 new schedule difference"
         : `${count} new schedule differences`;
+  const path =
+    alert === undefined ? "#investigate" : "#investigate/alert/" + z.uuidv4().parse(alert);
+  const url = (chrome ? "google-chrome:" : "") + sites.organizer + "/" + path;
   const message =
     count === "test"
       ? "Local Windows notifications are working."
-      : "Open Investigate to review the changes. No edits were made.";
-  return `<toast activationType="protocol" launch="${sites.organizer}/#investigate"><visual><binding template="ToastGeneric"><text>Echo - ${title}</text><text>${message}</text></binding></visual></toast>`;
+      : "Click to review the differences in Echo. No edits were made.";
+  return `<toast activationType="protocol" launch="${url}"><visual><binding template="ToastGeneric"><text>Echo - ${title}</text><text>${message}</text></binding></visual></toast>`;
 }
 
 export async function windowsNotification(
   count: number | "test",
   signal: AbortSignal,
+  alert?: string,
+  chrome = true,
 ): Promise<Delivery> {
   const system = process.env.SystemRoot;
   if (process.platform !== "win32" || !system || signal.aborted) return "failed";
-  const xml = toastXml(count);
+  const xml = toastXml(count, alert, chrome);
   const executable = join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   return new Promise((resolve) => {
     const child = execFile(

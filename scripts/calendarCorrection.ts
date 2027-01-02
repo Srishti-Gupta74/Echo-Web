@@ -38,7 +38,13 @@ const eligible = z.object({
   recurrence: z.never().optional(),
   recurringEventId: z.never().optional(),
 });
-function evidence(source: SourceRead, data: Snapshot) {
+export type ReviewScope = {
+  current: () => boolean;
+  token: string;
+  read: Access["read"];
+  selections: Selection[];
+};
+function evidence(source: SourceRead, data: Snapshot, scope?: ReviewScope) {
   const targets = new Map<string, z.infer<typeof eligible>>();
   if (source.service === "calendar" && source.id.toLowerCase() !== "primary" && !data.skipped)
     data.items.forEach((raw, i) => {
@@ -46,7 +52,7 @@ function evidence(source: SourceRead, data: Snapshot) {
       const row = data.rows[i];
       if (parsed.success && row?.start && row.end) targets.set(row.evidence, parsed.data);
     });
-  return { source, targets, rows: data.rows, expires: Date.now() + 600000 };
+  return { source, targets, rows: data.rows, expires: Date.now() + 600000, scope };
 }
 type Evidence = ReturnType<typeof evidence>;
 const receipts = new Map<string, Evidence>();
@@ -80,9 +86,9 @@ export function disconnect(session: string, forget: Access["forget"]) {
       operations.delete(id);
     }
 }
-export function capture(source: SourceRead, data: Snapshot) {
+export function capture(source: SourceRead, data: Snapshot, scope?: ReviewScope) {
   const { rows, skipped } = data;
-  const snapshot = evidence(source, data);
+  const snapshot = evidence(source, data, scope);
   if (source.service === "sheet" ? rows.length > 100 : !snapshot.targets.size)
     return { rows, skipped };
   prune();
@@ -228,6 +234,16 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
       calendar.source.service !== "calendar" ||
       sheet.source.session !== session ||
       calendar.source.session !== session ||
+      sheet.scope !== calendar.scope ||
+      (sheet.scope &&
+        (!sheet.scope.current() ||
+          !req.selections.every(({ index, fields }) =>
+            sheet.scope?.selections.some(
+              (allowed) =>
+                allowed.index === index &&
+                JSON.stringify(allowed.fields) === JSON.stringify(fields),
+            ),
+          ))) ||
       operations.size >= 32
     )
       throw Error();
@@ -281,6 +297,20 @@ export async function correct(input: unknown, signal: AbortSignal, access: Acces
     return { cancelled: true };
   }
 
+  const scope = op.sheet.scope;
+  if (scope) {
+    const original = access;
+    access = {
+      ...original,
+      read: scope.read,
+      token: (slot) =>
+        slot === session + "/sheet" || slot === session + "/calendar"
+          ? scope.current()
+            ? scope.token
+            : undefined
+          : original.token(slot),
+    };
+  }
   const current = () =>
     operations.get(operation) === op &&
     !!access.token(session + "/sheet") &&

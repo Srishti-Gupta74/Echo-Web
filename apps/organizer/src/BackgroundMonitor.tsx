@@ -7,12 +7,11 @@ import {
   monitorPlan,
   monitorView,
 } from "./background";
-import { connect, spreadsheetId } from "./connections";
+import { connect, spreadsheetId, monitorStorage as storage } from "./connections";
 import css from "./Investigations.module.css";
 import { type Field, fieldNames } from "./schedule";
 import styles from "./Workspace.module.css";
 
-const storage = "echo.monitor.key";
 const deliveryText: Record<Delivery, string> = {
   sent: "Recorded in Windows Notification Center.",
   blocked: "Windows blocked the alert. Check notification settings for Windows PowerShell.",
@@ -339,7 +338,7 @@ export function BackgroundMonitor({
               <p>
                 {latest.events} {latest.events === 1 ? "event" : "events"} · {counts(latest)}
               </p>
-              {latest.differences.map((d) => (
+              {latest.differences.map((d, index) => (
                 <div className={css.draft} key={d.row + d.name}>
                   <strong>
                     {d.title} · {d.row} · {d.name}
@@ -351,6 +350,15 @@ export function BackgroundMonitor({
                     ? "Suggested change · approval required"
                     : (d.reason ??
                       (d.result === "unknown" ? "Cannot verify" : "Review manually"))}
+                  {d.alert &&
+                    !paused &&
+                    !reconnect &&
+                    latest.differences.findIndex((other) => other.alert === d.alert) ===
+                      index && (
+                      <p>
+                        <a href={"#investigate/alert/" + d.alert}>Open discrepancy review</a>
+                      </p>
+                    )}
                 </div>
               ))}
             </>

@@ -21,6 +21,12 @@ import type { ApprovedSession } from "./session";
 import styles from "./Workspace.module.css";
 
 const Investigations = lazy(() => import("./Investigations"));
+const AlertReview = lazy(() => import("./AlertReview"));
+const alertPrefix = "#investigate/alert/";
+const alertRoute = () =>
+  location.origin === sites.organizer && location.hash.startsWith(alertPrefix)
+    ? location.hash.slice(alertPrefix.length)
+    : undefined;
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -677,6 +683,7 @@ function SessionView({
   );
 }
 function currentPage() {
+  if (alertRoute() !== undefined) return "Investigate";
   switch (location.hash) {
     case "#investigate":
       return "Investigate";
@@ -696,6 +703,7 @@ export function Workspace({ initial }: { initial: Approval }) {
   const [savedRevision, setSavedRevision] = useState(initial.revision);
   const [partner, selectPartner] = useState<Partner>(primary);
   const [page, setPage] = useState(currentPage);
+  const [alert, setAlert] = useState(alertRoute);
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const past = page === "History";
@@ -710,6 +718,7 @@ export function Workspace({ initial }: { initial: Approval }) {
   useEffect(() => {
     function navigate() {
       setPage(currentPage());
+      setAlert(alertRoute());
       setEditor(false);
       setNotice("");
       window.scrollTo(0, 0);
@@ -762,7 +771,11 @@ export function Workspace({ initial }: { initial: Approval }) {
         )}
         {page === "Investigate" ? (
           <Suspense fallback={<p role="status">Loading sources…</p>}>
-            <Investigations owner={owner} visitor={visitor} select={setVisitor} />
+            {alert !== undefined ? (
+              <AlertReview key={alert} id={alert} />
+            ) : (
+              <Investigations owner={owner} visitor={visitor} select={setVisitor} />
+            )}
           </Suspense>
         ) : page === "Developers" ? (
           <Developers owner={owner} />

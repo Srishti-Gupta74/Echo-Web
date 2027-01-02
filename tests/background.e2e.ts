@@ -135,3 +135,134 @@ test("manages a persistent read-only monitor independently of tab approvals", as
   ]);
   expect(await page.evaluate(() => localStorage.getItem("echo.monitor.key"))).toBeNull();
 });
+
+test("opens just the linked difference and waits for both permission and approval", async ({
+  page,
+}) => {
+  const id = crypto.randomUUID();
+  const key = crypto.randomUUID();
+  const sheet = crypto.randomUUID(),
+    calendar = crypto.randomUUID(),
+    operation = crypto.randomUUID();
+  const actions: string[] = [];
+  let session = "";
+  const headers = { "Access-Control-Allow-Origin": "*" };
+  const title = "Morning workshop",
+    row = "Row 4",
+    uid = "slot",
+    event = "entry";
+  const edits = [{ name: "location", from: "Hall", to: "Studio" }];
+  await page.addInitScript((value) => localStorage.setItem("echo.monitor.key", value), key);
+  await page.route("http://127.0.0.1:5176/alert", async (route) => {
+    const body = route.request().postDataJSON();
+    session = body.session;
+    expect(body).toEqual({ session, key, alert: id });
+    await route.fulfill({
+      headers,
+      json: {
+        at: Date.now(),
+        differences: [
+          {
+            name: "location",
+            title,
+            row,
+            alert: id,
+            result: "conflict",
+            expected: "Studio",
+            observed: "Hall",
+            suggested: true,
+          },
+        ],
+        review: { sheet, calendar, choices: [{ index: 2, edits, uid, title, row }] },
+      },
+    });
+  });
+  await page.route("http://127.0.0.1:5176/google", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.session).toBe(session);
+    actions.push(body.action);
+    if (body.action === "review") {
+      expect(body).toMatchObject({
+        sheet,
+        calendar,
+        selections: [{ index: 2, fields: ["location"] }],
+      });
+      return route.fulfill({
+        headers,
+        json: {
+          operation,
+          expires: Date.now() + 180000,
+          url: "https://accounts.google.com/o/oauth2/v2/auth",
+          calendar: "events@calendar.example",
+          sheet: "schedule",
+          range: "A1:F101",
+          events: [
+            { title, uid, row, event, changes: edits, start: "2029-01-01", end: "2029-01-02" },
+          ],
+        },
+      });
+    }
+    expect(body.operation).toBe(operation);
+    await route.fulfill({
+      headers,
+      json:
+        body.action === "ready"
+          ? { ready: true }
+          : {
+              results: [
+                {
+                  event,
+                  status: "verified",
+                  acknowledged: true,
+                  at: Date.now(),
+                  observations: [{ name: "location", value: "Studio" }],
+                },
+              ],
+            },
+    });
+  });
+  await page.goto("/#investigate/alert/" + id);
+  await expect(page.getByText(title + " · " + row)).toBeVisible();
+  await expect(page.getByText("Calendar Hall")).toBeVisible();
+  await expect(page.getByText("Sheet Studio")).toBeVisible();
+  expect(actions).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  const button = (name: string) => page.getByRole("button", { name });
+  await button("Review Calendar correction").click();
+  await expect(page.getByRole("link", { name: /Authorize Calendar edits/ })).toBeVisible();
+  await expect(button("Approve and update location")).toHaveCount(0);
+  await button("Check edit permission").click();
+  await expect(button("Approve and update location")).toBeVisible();
+  expect(actions).toEqual(["review", "ready"]);
+  await button("Approve and update location").click();
+  await expect(page.getByText(/Verified in Google Calendar\. All reviewed/)).toBeVisible();
+  expect(actions).toEqual(["review", "ready", "approve"]);
+});
+
+test("protects alert reviews in another profile and clears resolved differences", async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route("http://127.0.0.1:5176/alert", async (route) => {
+    reads++;
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { at: Date.now(), differences: [] },
+    });
+  });
+  await page.goto("/#investigate/alert/" + crypto.randomUUID());
+  await expect(page.getByText(/profile that started monitoring/)).toBeVisible();
+  expect(reads).toBe(0);
+  await page.evaluate(() => localStorage.setItem("echo.monitor.key", crypto.randomUUID()));
+  await page.getByRole("button", { name: "Recheck alert" }).click();
+  await expect(page.getByText(/No current differences/)).toBeVisible();
+  expect(reads).toBe(1);
+  await expect(page.getByRole("button", { name: "Review Calendar correction" })).toHaveCount(0);
+  await page.goto("/#investigate/alert/invalid");
+  await expect(page.getByText(/notification link is invalid/)).toBeVisible();
+  expect(reads).toBe(1);
+  await page.getByRole("link", { name: "Back to Investigate" }).click();
+  await expect(page).toHaveURL(/#investigate$/);
+});

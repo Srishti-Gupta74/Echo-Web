@@ -42,7 +42,10 @@ const server = createServer(async (req, res) => {
   if (
     req.method !== "POST" ||
     req.headers["content-type"] !== "application/json" ||
-    (req.url !== "/read" && req.url !== "/google" && req.url !== "/monitor")
+    (req.url !== "/read" &&
+      req.url !== "/google" &&
+      req.url !== "/monitor" &&
+      req.url !== "/alert")
   ) {
     res.writeHead(400).end();
     return;
@@ -58,14 +61,24 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    const result =
-      req.url === "/monitor"
-        ? monitors
-          ? await monitors.handle(body)
-          : { enabled: false, connected: false, running: false }
-        : req.url === "/google"
+    const browser = req.headers["user-agent"] ?? "";
+    let result: unknown;
+    if (req.url === "/alert") {
+      if (!monitors) throw Error();
+      result = await monitors.alert(body, stop.signal);
+    } else if (req.url === "/monitor") {
+      result = monitors
+        ? await monitors.handle(
+            body,
+            browser.includes("Chrome/") && !/Edg\/|OPR\//.test(browser),
+          )
+        : { enabled: false, connected: false, running: false };
+    } else {
+      result =
+        req.url === "/google"
           ? await google(body, stop.signal)
           : await readPublic(body, stop.signal);
+    }
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
   } catch {
     res.writeHead(422).end();

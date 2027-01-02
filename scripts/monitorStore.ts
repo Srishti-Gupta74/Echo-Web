@@ -19,6 +19,11 @@ const record = z.strictObject({
   refresh: z.string().min(1),
   signature: z.string().optional(),
   notified: z.array(id).max(500).optional(),
+  routes: z
+    .array(z.object({ hash: id, alert: z.uuidv4() }))
+    .max(500)
+    .optional(),
+  chrome: z.boolean().optional(),
 });
 export type RecordData = z.infer<typeof record>;
 export type Store = {

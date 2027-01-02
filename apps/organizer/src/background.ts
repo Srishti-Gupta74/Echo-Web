@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { edit } from "./calendarEdits.ts";
 import { fieldNames } from "./schedule.ts";
 
 export const intervals = [5, 15, 60, 360] as const;
@@ -51,6 +52,7 @@ const result = z.object({
       row: z.string(),
       title: z.string(),
       name: z.enum(fieldNames),
+      alert: z.uuidv4().optional(),
       expected: z.string().optional(),
       observed: z.string().optional(),
       reason: z.string().optional(),
@@ -81,3 +83,27 @@ export const monitorView = z.object({
   state: monitorState.optional(),
 });
 export type MonitorView = z.infer<typeof monitorView>;
+
+export const alertReview = z.object({
+  at: z.number(),
+  differences: result.shape.differences,
+  review: z
+    .object({
+      sheet: z.uuidv4(),
+      calendar: z.uuidv4(),
+      choices: z
+        .array(
+          z.object({
+            index: z.int().min(0).max(99),
+            row: z.string(),
+            uid: z.string(),
+            title: z.string(),
+            edits: z.array(edit).min(1).max(4),
+          }),
+        )
+        .min(1)
+        .max(100),
+    })
+    .optional(),
+});
+export type AlertReview = z.infer<typeof alertReview>;

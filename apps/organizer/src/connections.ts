@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Approval } from "../../publication";
 import type { Source } from "./agent";
+import { alertReview } from "./background";
 import { extract } from "./external";
 import { dataset, entry } from "./schedule";
 import { release } from "./sources";
@@ -58,6 +59,13 @@ export async function connect(
 }
 export function correction(body: object) {
   return connect("google", { ...body, session }, new AbortController().signal, 120000);
+}
+export const monitorStorage = "echo.monitor.key";
+export async function openAlert(alert: string, signal: AbortSignal) {
+  const key = z.uuidv4().parse(localStorage.getItem(monitorStorage));
+  return alertReview.parse(
+    await connect("alert", { key, alert: z.uuidv4().parse(alert), session }, signal, 65000),
+  );
 }
 export async function account(spec: Spec, action: "status" | "forget" | "connect") {
   const result = await connect(
