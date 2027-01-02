@@ -32,6 +32,18 @@ llama-server -m qwen.gguf --alias echo-qwen --host 127.0.0.1 --port 8191 -c 4096
 
 In **Model settings**, choose **Use on-device AI**. Type a goal in the bottom field. The local adapter requests a JSON schema from the loopback server. It sends no key. Only select it if you control that server. To compare another set of weights, run a second server with the same alias on port 8192 and choose **Use second local model**. Each selection stays in this tab until reload.
 
+In **Investigate → Model settings**, **Use two local models** sends an investigation goal to a planner on port 8193 and checks fresh proposals with a verifier on port 8192. Run two trusted llama.cpp servers with distinct weights in separate terminals. The example assumes both GGUF files are in the working directory. Model files stay outside the repository.
+
+```sh
+llama-server -m Qwen3-4B-Q4_K_M.gguf --alias echo-planner --host 127.0.0.1 --port 8193 -c 4096 -np 1 --jinja --reasoning off --no-webui --log-disable
+```
+
+```sh
+llama-server -m Qwen3-1.7B-Q4_K_M.gguf --alias echo-qwen --host 127.0.0.1 --port 8192 -c 4096 -np 1 --jinja --reasoning off --no-webui --log-disable
+```
+
+Before the initial decision, Echo checks that each server's `/v1/models` response lists a single model with the expected alias and a different positive `meta.n_params` value. These checks detect common setup errors. They rely on server self-reports and cannot authenticate weights. Missing servers, invalid responses or timeouts stop planning. Select a single model explicitly if resources are limited. The selection is shared with Workspace, where only the planner on port 8193 runs.
+
 For hosted planning, enter a compatible HTTPS chat completions base URL, model and personal key. Choose the supported response format, enable **Plan questions with AI**, then select **Apply**. The provider must accept browser requests. It receives the question and compact tool results, which can include recent check summaries. Charges may apply. Keep credentials out of prompts. The key stays in tab memory until switching to local mode or reloading.
 
 Try asking which room the organizer approved, then ask to compare both publishers’ calendars. Check each consent dialog for the requested publisher and channels. Expand **Activity** to see actual tool names, results and elapsed times. To test a review, enable **Allow correction suggestions** and ask for a correction to Northbridge’s calendar. Only a current, eligible mismatch can open the review flow. Verify the file again from **Publishers** after the venue editor decides.
@@ -103,6 +115,8 @@ On device, an English glossary matches phrases in the request. A separate check 
 
 For new comparisons the same local model interprets the fields in a separate call without the proposed plan or earlier results. When the request specifies only exclusions, that call identifies the omitted fields and Echo takes the complement. If a field answer mixes full and partial coverage, Echo can ask once for individual fields. Echo compares both field proposals with the scope inferred from the request and prefers a supported proposal. When the publication differs or neither field proposal resolves a conflict, a separate model call compares two interpretations without identifying which proposed them. A revised scope needs corroboration. The calls share a model and can share mistakes, especially on idioms and complex negation.
 
+With two local models, the planner gets the original goal with field and publication hints for a new session. A fresh proposal triggers a separate interpretation by the verifier using the goal, publication labels and local glossary hints. The verifier sees neither the first proposal nor previous evidence. Both models can still make the same mistake. If neither proposal satisfies explicit constraints and the verifier selected a supported publication scope, it can recheck just the fields. Echo requires a supported proposal to resolve disagreement and asks the user if a resolution would widen conflicting publication choices to all sources. The permission dialog flags differing selections. The verifier has no read or write actions. Reviews, drafts, targeted retries and actions after approval use the primary model alone.
+
 An unresolved scope opens a question with no preselected publications or fields. Pick both before allowing access or decline and rephrase. A request classified as unrelated or unclear stops without offering reads. Malformed replies stop the investigation. Hosted planners, evidence reviews, drafts and targeted rechecks skip the local scope checks.
 
 Echo checks the reference again before returning a fresh report. If the planner fails after a publication attempt, Echo stops further publication reads and marks untouched sources as unread. The report warns about the interruption and retains observations only if the reference still agrees. Cancellation, an expired execution budget or a failed reference check prevents recovery. **Monitor these sources** repeats the approved plan without model calls while the view remains open. Sleeping tabs can delay checks. Pasted data and local files remain snapshots.
@@ -136,7 +150,7 @@ Google evidence stays in connector memory for ten minutes, or longer while bound
 
 ### Measure planning
 
-With the model running, use `npm run benchmark` to evaluate 160 initial plans across four publication scopes, eight field sets and five phrasings. Set `ECHO_SECOND_MODEL=1` for port 8192. The summary separates exact field selection, publication selection, overall matches and latency. Use `npm run benchmark -- --combinations` to check every nonempty subset of the five fields by name against one calendar among three publications. This mode fails on any incorrect plan. Full workflow checks run separately.
+With the model running, use `npm run benchmark` to evaluate 160 initial plans across four publication scopes, eight field sets and five phrasings. Set `ECHO_SECOND_MODEL=1` for port 8192 or use `npm run benchmark -- --paired` for both ports. The paired benchmark allows 40 seconds per plan, including the model checks. Its individual HTTP requests have the same ten-second limit as the app. The summary separates exact field selection, publication selection, overall matches and latency. Use `npm run benchmark -- --combinations` to check every nonempty subset of the five fields by name against one calendar among three publications. This mode fails on any incorrect plan. Full workflow checks run separately.
 
 ## Evaluate and release
 

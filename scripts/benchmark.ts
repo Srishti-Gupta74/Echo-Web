@@ -114,12 +114,16 @@ for (let mask = 1; mask < 2 ** fieldNames.length; mask++) {
     expected: { tool: "investigate", target: "Calendar 2", fields },
   });
 }
+const paired = process.argv.includes("--paired");
 const vite = await createServer({
   configFile: false,
   server: {
     middlewareMode: true,
     watch: null,
-    hmr: { port: process.env.ECHO_SECOND_MODEL === "1" ? 24681 : 24682, host: "127.0.0.1" },
+    hmr: {
+      port: paired ? 24680 : process.env.ECHO_SECOND_MODEL === "1" ? 24681 : 24682,
+      host: "127.0.0.1",
+    },
   },
   appType: "custom",
 });
@@ -130,8 +134,11 @@ try {
   const providers = (await vite.ssrLoadModule(
     "/apps/organizer/src/provider.ts",
   )) as typeof import("../apps/organizer/src/provider.ts");
-  const provider =
-    process.env.ECHO_SECOND_MODEL === "1" ? providers.secondDeviceModel : providers.deviceModel;
+  const provider = paired
+    ? providers.pairedPlanner
+    : process.env.ECHO_SECOND_MODEL === "1"
+      ? providers.secondDeviceModel
+      : providers.deviceModel;
   const decide = agent.modelDecider(provider);
   const { context, tools } = agent.opening(labels);
   const latencies: number[] = [];
@@ -146,9 +153,13 @@ try {
       : tests;
   for (const { goal, expected } of suite) {
     const start = Date.now();
-    const actual = await decide(goal, context, [], tools, AbortSignal.timeout(15000)).catch(
-      () => null,
-    );
+    const actual = await decide(
+      goal,
+      context,
+      [],
+      tools,
+      AbortSignal.timeout(paired ? 40000 : 15000),
+    ).catch(() => null);
     const ms = Date.now() - start;
     latencies.push(ms);
     if (!actual) errors++;
@@ -165,6 +176,7 @@ try {
   console.log(
     JSON.stringify({
       endpoint: provider.base,
+      ...(paired ? { verifier: providers.secondDeviceModel.base } : {}),
       total: suite.length,
       exact,
       source,

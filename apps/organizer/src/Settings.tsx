@@ -1,14 +1,23 @@
 import { useRef, useState } from "react";
-import { deviceModel, onDevice, type Provider, provider, secondDeviceModel } from "./provider";
+import {
+  deviceModel,
+  onDevice,
+  type Provider,
+  pairedPlanner,
+  provider,
+  secondDeviceModel,
+} from "./provider";
 import { CheckError } from "./transport";
 import styles from "./Workspace.module.css";
 
 export function Settings({
   current,
   select,
+  investigations = false,
 }: {
   current: Provider | null;
   select: (value: Provider | null) => void;
+  investigations?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
@@ -20,11 +29,13 @@ export function Settings({
   return (
     <div className={styles.mode}>
       <span>
-        {current && onDevice(current)
-          ? `On-device AI · ${new URL(current.base).port}`
-          : current
-            ? `Visitor model · ${new URL(current.base).host}`
-            : "Local interpreter · Scripted, no key"}
+        {investigations && current === pairedPlanner
+          ? "Local planner · 8193 + verifier · 8192"
+          : current && onDevice(current)
+            ? `On-device AI · ${new URL(current.base).port}`
+            : current
+              ? `Visitor model · ${new URL(current.base).host}`
+              : "Local interpreter · Scripted, no key"}
       </span>
       <button
         className={styles.settings}
@@ -64,6 +75,20 @@ export function Settings({
             </button>{" "}
             Port 8192
             <br />
+            {investigations && (
+              <>
+                <button
+                  type="button"
+                  className={styles.settings}
+                  onClick={() => apply(pairedPlanner)}
+                >
+                  Use two local models
+                </button>{" "}
+                Plan on 8193. For new investigations, 8192 also receives the goal and
+                publication labels for an independent check.
+                <br />
+              </>
+            )}
             Use a trusted local model server. No key.
           </p>
         )}

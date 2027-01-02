@@ -1,0 +1,153 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { modelDecider, opening } from "./agent";
+import { pairedPlanner, secondDeviceModel } from "./provider";
+
+const labels = ["Calendar 1", "Website 2", "Sheet 3"];
+const plan = (target: string, fields: string[]) => ({ tool: "investigate", target, fields });
+const room = plan("Calendar 1", ["location"]);
+const goal = "Check rooms on the calendar. Skip the website.";
+const ask = { tool: "clarify" };
+
+function simulate(first: unknown, second: unknown, counts = [4, 2]) {
+  const send = vi.fn(async (url: string, init?: RequestInit) => {
+    const index = url.startsWith(pairedPlanner.base) ? 0 : 1;
+    const provider = index === 0 ? pairedPlanner : secondDeviceModel;
+    if (url.endsWith("/models"))
+      return Response.json({
+        data: [{ id: provider.model, meta: { n_params: counts[index] } }],
+      });
+    if (!init?.body) throw Error();
+    if (JSON.parse(String(init.body)).response_format.json_schema.name === "fields")
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ fields: ["title"] }) } }],
+      });
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify(index === 0 ? first : second) } }],
+    });
+  });
+  vi.stubGlobal("fetch", send);
+  return send;
+}
+const decide = (request = goal, signal = new AbortController().signal) => {
+  const { context, tools } = opening(labels);
+  return modelDecider(pairedPlanner)(request, context, [], tools, signal);
+};
+afterEach(() => vi.unstubAllGlobals());
+
+it("checks distinct model sizes before sharing the goal", async () => {
+  for (const counts of [[4, 4], [1], [-1, 4]]) {
+    const send = simulate(room, room, counts);
+    await expect(decide()).rejects.toThrow("Two different");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(send.mock.calls)).not.toContain(goal);
+  }
+});
+it("uses the original goal and publication hints without disclosing the planner answer or previous evidence", async () => {
+  const send = simulate(plan("all", ["status"]), room);
+  const { tools } = opening(labels);
+  const action = await modelDecider(pairedPlanner)(
+    goal,
+    "Prior evidence sentinel",
+    [],
+    tools,
+    new AbortController().signal,
+  );
+  expect(action).toEqual(room);
+  const calls = send.mock.calls.filter(([url]) => url.endsWith("/chat/completions"));
+  expect(calls.map(([url]) => url)).toEqual(
+    [pairedPlanner.base, secondDeviceModel.base].map((base) => base + "/chat/completions"),
+  );
+  const review = JSON.parse(String(calls[1]?.[1]?.body));
+  expect(review.messages[1].content).toBe(
+    goal + "\nPublication mentioned: Calendar 1, Website 2 ->",
+  );
+  expect(review.model).toBe(secondDeviceModel.model);
+  expect(JSON.stringify(review)).not.toContain("Prior evidence sentinel");
+  for (const [, init] of calls)
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+});
+it("does not replace a supported planner decision with a broader second opinion", async () => {
+  simulate(room, plan("all", ["location"]));
+  expect(await decide()).toEqual(room);
+});
+it("does not synthesize a new plan from two incompatible proposals", async () => {
+  simulate(plan("Website 2", ["location"]), plan("Calendar 1", ["title"]));
+  expect(await decide()).toEqual({ ...ask, clarification: "scope" });
+});
+it("requests clarification on conflicting sources instead of widening coverage", async () => {
+  simulate(room, plan("all", ["location"]));
+  expect(await decide("Verify rooms")).toEqual({ ...ask, clarification: "publications" });
+});
+it("checks explicit exclusions even on agreement", async () => {
+  simulate(room, room);
+  expect(await decide("Audit the calendar except for locations")).toEqual({
+    ...ask,
+    clarification: "fields",
+  });
+});
+it("stops on an abstention, invalid verifier response or cancellation", async () => {
+  simulate(room, ask);
+  expect(await decide()).toEqual({ ...ask, clarification: "scope" });
+  simulate(room, plan("all", ["uid"]));
+  await expect(decide()).rejects.toThrow("invalid tool");
+  const controller = new AbortController();
+  const send = simulate(room, room);
+  controller.abort();
+  await expect(decide(goal, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  expect(send).not.toHaveBeenCalled();
+});
+it("rechecks the verifier's fields independently if only its publication is supported", async () => {
+  const send = simulate(plan("Website 2", ["title"]), room);
+  const report = vi.fn();
+  const { context, tools } = opening(labels);
+  const result = await modelDecider(pairedPlanner, report)(
+    "Verify titles on the calendar",
+    context,
+    [],
+    tools,
+    new AbortController().signal,
+  );
+  expect(result).toEqual(plan("Calendar 1", ["title"]));
+  expect(report).toHaveBeenCalledWith(expect.stringContaining("rechecked"), ["location"]);
+  expect(report).toHaveBeenCalledWith(
+    expect.stringContaining("Models differed"),
+    undefined,
+    "Website 2",
+  );
+  const last = send.mock.calls.at(-1);
+  expect(last?.[0]).toContain("8192/");
+  const body = JSON.parse(String(last?.[1]?.body));
+  expect(body.response_format.json_schema.name).toBe("fields");
+  expect(body.messages[1].content).not.toContain("Website 2");
+});
+
+it("keeps model follow-ups and actions after permission out of the verifier", async () => {
+  const send = simulate({ tool: "review", target: "all" }, room);
+  const { tools, context } = opening(labels, {
+    plan: { targets: labels, fields: ["status"] },
+    reference: { rows: [], skipped: 0 },
+    results: [],
+    checked: 0,
+    draft: false,
+    view: "all",
+  });
+  const result = await modelDecider(pairedPlanner)(
+    "Show results",
+    context,
+    [],
+    tools,
+    new AbortController().signal,
+  );
+  expect(result).toEqual({ tool: "review", target: "all" });
+  expect(send.mock.calls.filter(([url]) => url.endsWith("/chat/completions"))).toHaveLength(1);
+  const finish = simulate({ tool: "finish" }, room);
+  await modelDecider(pairedPlanner)(
+    goal,
+    "",
+    [{ tool: "read", result: { count: 1 } }],
+    new Map([["finish", "Stop"]]),
+    new AbortController().signal,
+  );
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(finish.mock.calls[0]?.[0]).toContain("8193");
+});

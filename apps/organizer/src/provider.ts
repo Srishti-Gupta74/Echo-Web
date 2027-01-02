@@ -23,8 +23,13 @@ export const secondDeviceModel: Provider = Object.freeze({
   ...deviceModel,
   base: "http://127.0.0.1:8192/v1",
 });
+export const pairedPlanner: Provider = Object.freeze({
+  ...deviceModel,
+  base: "http://127.0.0.1:8193/v1",
+  model: "echo-planner",
+});
 export function onDevice(value: Provider | null) {
-  return value === deviceModel || value === secondDeviceModel;
+  return value === deviceModel || value === secondDeviceModel || value === pairedPlanner;
 }
 
 export function provider(

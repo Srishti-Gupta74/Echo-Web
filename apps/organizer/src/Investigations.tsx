@@ -18,6 +18,7 @@ type Permission = {
   clarification: Clarification | undefined;
   goal: string;
   alternative: readonly string[] | undefined;
+  otherSource: string | undefined;
   plan: Plan;
   reference: Source;
   sources: Source[];
@@ -53,6 +54,13 @@ function Consent({ request }: { request: Permission }) {
       {request.goal && (
         <p>
           <b>Your request</b> · {request.goal}
+        </p>
+      )}
+      {request.otherSource && (
+        <p role="status" className={css.draft}>
+          The models disagreed on publications. One suggested{" "}
+          <b>{request.otherSource === "all" ? "all publications" : request.otherSource}</b>.
+          Check the proposed selection before allowing access.
         </p>
       )}
       {request.alternative && (
@@ -196,19 +204,21 @@ export default function Investigations({
       if (!reference) throw Error();
       trace(
         planner
-          ? "Request sent to " + new URL(planner.base).host
+          ? "Planning with " + new URL(planner.base).host
           : "Manual check · no model calls",
       );
       const requestGoal = manual ? "" : goal.trim();
       let alternative: readonly string[] | undefined;
+      let otherSource: string | undefined;
       const result = await investigateSources({
         reference,
         sources,
         signal,
         goal: requestGoal,
         decide: planner
-          ? modelDecider(planner, (line, other) => {
+          ? modelDecider(planner, (line, other, otherLabel) => {
               if (other) alternative = other;
+              if (otherLabel) otherSource = otherLabel;
               trace(line);
             })
           : null,
@@ -227,6 +237,7 @@ export default function Investigations({
             setPermission({
               goal: requestGoal,
               alternative,
+              otherSource,
               plan,
               reference,
               sources,
@@ -341,6 +352,7 @@ export default function Investigations({
       </fieldset>
       {!busy && !watching && (
         <Settings
+          investigations
           current={visitor}
           select={(p) => {
             clear();

@@ -8,10 +8,11 @@ import {
   type Tools,
 } from "./planner";
 import { fieldInstructions, fieldSet } from "./planningFields";
-import { onDevice, type Provider } from "./provider";
+import { onDevice, type Provider, pairedPlanner } from "./provider";
 import { compareSchedules, type Entry, type Field, type Finding, fieldNames } from "./schedule";
 import { publicationGoal, scopeEvidence } from "./scope";
 import { CheckError } from "./transport";
+import { type PlanReporter, verifiedPlan } from "./verifiedPlan";
 
 export type Proof = { id: string; kind: "calendar" | "sheet"; eligible: string[] };
 export type Document = { rows: Entry[]; skipped: number; proof?: Proof | undefined };
@@ -46,8 +47,6 @@ export type Decide = (
   tools: Tools,
   signal: AbortSignal,
 ) => Promise<Action>;
-
-type Reporter = (line: string, alternative?: readonly Field[]) => void;
 
 async function classifyIntent(provider: Provider, goal: string, signal: AbortSignal) {
   const tools: Tools = new Map([
@@ -98,12 +97,22 @@ async function corroborate(
 }
 
 export const modelDecider =
-  (provider: Provider, report?: Reporter): Decide =>
+  (provider: Provider, report?: PlanReporter): Decide =>
   async (goal, context, steps, tools, signal) => {
     const spec = tools.get("investigate");
     const local = onDevice(provider) && !steps.length && spec && typeof spec !== "string";
     if (!local) return choose(provider, goal, "", steps, tools, signal, undefined, context);
     const labels = spec.targets.filter((label) => label !== "all");
+    if (provider === pairedPlanner)
+      return verifiedPlan(
+        goal,
+        context,
+        opening(labels).context,
+        tools,
+        labels,
+        signal,
+        report,
+      );
     const previous = tools.has("review");
     const evidence = scopeEvidence(goal, labels);
     if (evidence.unspecified && !previous) {
