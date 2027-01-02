@@ -140,6 +140,12 @@ Each check refreshes access and reads the specified range, the next 90 days of C
 
 The connector stores the renewal credential, settings, latest differences and 20 check summaries under `Echo\monitors` in Windows local application data. Windows protects the files for the signed-in user. The browser keeps a random control key in site storage. Anyone with that profile can manage the monitor. **Pause monitoring** keeps the saved record. **Remove monitor** deletes it and stops checks. Remove the monitor before clearing browser data. If you lose the key, stop the connector and remove the `.watch` files in that folder to clear all monitors for this Windows user. You can also revoke Echo's access in Google Account settings.
 
+### Windows notifications
+
+While the connector runs, each verified check can send one local Windows notification summarizing new or changed field conflicts. Alerts are on by default. Open **Investigate** and expand **Background monitoring** to turn off **Windows notifications** or **Send test notification**. A test uses no Google access. Chrome can be closed. The Windows PowerShell host posts a count and a link to the local organizer. Event details stay out of the notification. Open the link in the browser profile that started monitoring to see the evidence.
+
+Echo remembers which conflicting values it has already announced across restarts. A resolved conflict can trigger another alert if it returns. Unknown fields and failed reads do not trigger discrepancy alerts. Blocked or failed deliveries are retried at the next successful check if the difference persists. If Windows accepts the request but Echo cannot confirm it in Notification Center, Echo reports the uncertainty and suppresses repeats. Windows notification settings and Do Not Disturb can hide banners. The connector does not change these settings.
+
 ### Correct a Google Calendar event
 
 Use Google Sheets as the reference and an explicit Calendar ID instead of the `primary` alias. Try a dedicated test calendar first. Echo requires a complete read, owner access and a confirmed, unlocked, standalone event you organize without guests. Monitoring and model tools have no edit action.

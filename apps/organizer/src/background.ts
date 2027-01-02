@@ -59,8 +59,12 @@ const result = z.object({
     }),
   ),
 });
+const delivery = z.enum(["sent", "blocked", "unconfirmed", "failed"]);
+export type Delivery = z.infer<typeof delivery>;
 export const monitorState = z.object({
   plan: monitorPlan,
+  alerts: z.boolean().optional(),
+  lastAlert: z.object({ at: z.number(), count: z.int().positive(), delivery }).optional(),
   paused: z.boolean(),
   reconnect: z.boolean(),
   next: z.number(),
@@ -70,6 +74,7 @@ export const monitorState = z.object({
 });
 export type MonitorState = z.infer<typeof monitorState>;
 export const monitorView = z.object({
+  testDelivery: delivery.optional(),
   enabled: z.boolean(),
   connected: z.boolean(),
   running: z.boolean(),

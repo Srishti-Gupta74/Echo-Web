@@ -5,6 +5,7 @@ import { callback, google } from "./google.ts";
 import { MonitorService } from "./monitor.ts";
 import { monitorStore } from "./monitorStore.ts";
 import { readPublic } from "./publicSource.ts";
+import { windowsNotification } from "./windowsNotifications.ts";
 
 let monitors: MonitorService | undefined;
 const host = "127.0.0.1:5176";
@@ -82,6 +83,9 @@ server.listen(5176, "127.0.0.1", () => {
   try {
     const service = new MonitorService(
       monitorStore(join(process.env.LOCALAPPDATA, "Echo", "monitors")),
+      undefined,
+      undefined,
+      windowsNotification,
     );
     monitors = service;
     const tick = () =>

@@ -61,10 +61,18 @@ test("manages a persistent read-only monitor independently of tab approvals", as
     }
     if (state && action === "pause") state.paused = true;
     if (state && action === "resume") state.paused = false;
+    if (state && action === "alerts-off") state.alerts = false;
+    if (state && action === "alerts-on") state.alerts = true;
     if (action === "remove") state = undefined;
     return route.fulfill({
       headers,
-      json: { state, connected, running: false, enabled: true },
+      json: {
+        state,
+        connected,
+        running: false,
+        enabled: true,
+        testDelivery: action === "test-alert" ? "sent" : undefined,
+      },
     });
   });
   const open = () => page.getByText("Background monitoring", { exact: true }).click();
@@ -85,11 +93,21 @@ test("manages a persistent read-only monitor independently of tab approvals", as
     await page.getByRole("checkbox", { name, exact: true }).uncheck();
   await click("Allow recurring Google reads");
   await expect(page.getByText("Calendar Hall → Sheet Studio")).toBeVisible();
+  const alerts = page.getByRole("checkbox", { name: "Windows notifications" });
+  await expect(alerts).toBeChecked();
+  await click("Send test notification");
+  await expect(page.getByText(/Notification test · Recorded in Windows/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send test notification" })).toBeDisabled();
+  await alerts.uncheck();
+  await expect(page.getByText(/Automatic alerts are off/)).toBeVisible();
   await click("Check now");
   await click("Pause monitoring");
   await expect(page.getByRole("button", { name: "Resume monitoring" })).toBeVisible();
   await page.reload();
   await open();
+  await expect(alerts).not.toBeChecked();
+  await alerts.check();
+  await expect(page.getByText(/New or changed conflicts/)).toBeVisible();
   await click("Resume monitoring");
   await page.getByText("Recent checks (1)").click();
   await expect(page.getByText(/initial · 1 difference/)).toBeVisible();
@@ -104,6 +122,16 @@ test("manages a persistent read-only monitor independently of tab approvals", as
   page.once("dialog", (dialog) => dialog.accept());
   await click("Remove monitor");
   await expect(page.getByLabel("Monitored range")).toBeVisible();
-  expect(actions).toEqual(["connect", "start", "run", "pause", "resume", "remove"]);
+  expect(actions).toEqual([
+    "connect",
+    "start",
+    "test-alert",
+    "alerts-off",
+    "run",
+    "pause",
+    "alerts-on",
+    "resume",
+    "remove",
+  ]);
   expect(await page.evaluate(() => localStorage.getItem("echo.monitor.key"))).toBeNull();
 });

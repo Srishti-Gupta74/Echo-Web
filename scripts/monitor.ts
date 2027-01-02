@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  type Delivery,
   type MonitorState,
   type MonitorView,
   monitorPlan,
@@ -27,11 +28,15 @@ const request = z.strictObject({
     "run",
     "remove",
     "reconnect",
+    "alerts-on",
+    "alerts-off",
+    "test-alert",
   ]),
   plan: monitorPlan.optional(),
 });
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 type Result = NonNullable<MonitorState["latest"]>;
+type Notify = (count: number | "test", signal: AbortSignal) => Promise<Delivery>;
 type Snapshot = { rows: Entry[]; skipped: number };
 type Reader = (
   source: Parameters<typeof readGoogle>[0],
@@ -66,6 +71,7 @@ async function check(state: MonitorState, read: Reader, token: string, signal: A
     differences: [],
   };
   const signatures: string[] = [];
+  const conflicts: string[] = [];
   for (const finding of findings) {
     const { expected, observed, reason } = finding;
     const edits = publication.skipped ? [] : calendarEdits(finding);
@@ -79,8 +85,19 @@ async function check(state: MonitorState, read: Reader, token: string, signal: A
     );
     for (const { name, result: status } of finding.fields) {
       if (status === "match") continue;
-      if (status === "conflict") result.conflicts++;
-      else result.unknown++;
+      if (status === "conflict") {
+        result.conflicts++;
+        conflicts.push(
+          digest(
+            JSON.stringify([
+              expected.uid ?? observed?.uid ?? expected.title,
+              name,
+              expected[name],
+              observed?.[name],
+            ]),
+          ),
+        );
+      } else result.unknown++;
       result.differences.push({
         name,
         row: expected.evidence,
@@ -95,6 +112,7 @@ async function check(state: MonitorState, read: Reader, token: string, signal: A
   }
   return {
     result,
+    conflicts,
     signature: digest(JSON.stringify([publication.skipped, signatures.sort()])),
   };
 }
@@ -105,8 +123,16 @@ export class MonitorService {
   private store: Store;
   private read: Reader;
   private refresh: typeof refreshMonitor;
-  constructor(store: Store, read: Reader = readGoogle, refresh = refreshMonitor) {
+  private notify: Notify | undefined;
+  private tested = new Map<string, number>();
+  constructor(
+    store: Store,
+    read: Reader = readGoogle,
+    refresh = refreshMonitor,
+    notify?: Notify,
+  ) {
     this.store = store;
+    this.notify = notify;
     this.read = read;
     this.refresh = refresh;
     for (const item of store.load()) this.records.set(item.owner, item);
@@ -123,6 +149,7 @@ export class MonitorService {
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(60000)]);
     const next = structuredClone(item);
     const { state } = next;
+    let pending: string[] = [];
     let kind: MonitorState["history"][number]["kind"];
     try {
       try {
@@ -132,7 +159,15 @@ export class MonitorService {
           next.refresh = grant.refresh;
           this.persist({ ...item, refresh: grant.refresh });
         }
-        const { signature, result } = await check(state, this.read, grant.token, signal);
+        const { signature, result, conflicts } = await check(
+          state,
+          this.read,
+          grant.token,
+          signal,
+        );
+        const notified = new Set(item.notified);
+        next.notified = conflicts.filter((id) => notified.has(id));
+        if (state.alerts !== false) pending = conflicts.filter((id) => !notified.has(id));
         kind = !next.signature
           ? "initial"
           : signature !== next.signature
@@ -172,8 +207,28 @@ export class MonitorService {
               )
             : state.plan.minutes);
       this.persist(next);
+      if (pending.length && this.notify) {
+        const delivery = await this.deliver(pending.length, control.signal);
+        if (control.signal.aborted || this.records.get(owner) !== next) return;
+        const notified =
+          delivery === "sent" || delivery === "unconfirmed"
+            ? [...(next.notified ?? []), ...pending]
+            : next.notified;
+        this.persist({
+          ...next,
+          notified,
+          state: { ...state, lastAlert: { at: Date.now(), count: pending.length, delivery } },
+        });
+      }
     } finally {
       if (this.owners.get(owner) === control) this.owners.delete(owner);
+    }
+  }
+  private async deliver(count: number | "test", signal: AbortSignal): Promise<Delivery> {
+    try {
+      return this.notify ? await this.notify(count, signal) : "failed";
+    } catch {
+      return "failed";
     }
   }
   async tick() {
@@ -186,13 +241,22 @@ export class MonitorService {
     const { key, action, plan } = request.parse(input);
     const owner = digest(key);
     const current = this.records.get(owner);
+    let testDelivery: Delivery | undefined;
     if (action === "connect") return monitorLogin(owner);
-    if (action === "remove" || action === "pause") {
+    if (action === "alerts-on" || action === "alerts-off") {
+      if (!current || this.owners.has(owner)) throw Error();
+      this.persist({ ...current, state: { ...current.state, alerts: action === "alerts-on" } });
+    } else if (action === "test-alert") {
+      if (!current || !this.notify || (this.tested.get(owner) ?? 0) > Date.now()) throw Error();
+      this.tested.set(owner, Date.now() + 15000);
+      testDelivery = await this.deliver("test", AbortSignal.timeout(11000));
+    } else if (action === "remove" || action === "pause") {
       this.owners.get(owner)?.abort();
       this.owners.delete(owner);
       if (action === "remove") {
         this.store.remove(owner);
         this.records.delete(owner);
+        this.tested.delete(owner);
         monitorGrant(owner, true);
       } else if (current)
         this.persist({ ...current, state: { ...current.state, paused: true } });
@@ -238,6 +302,7 @@ export class MonitorService {
       void this.run(item).catch(() => this.storageError(owner));
     return {
       enabled: true,
+      testDelivery,
       connected: !!monitorGrant(owner),
       running: this.owners.has(owner),
       state: this.records.get(owner)?.state,

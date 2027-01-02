@@ -7,6 +7,7 @@ import { type MonitorPlan, monitorView } from "../apps/organizer/src/background"
 import { AccessExpired, callback } from "./google";
 import { MonitorService } from "./monitor";
 import { monitorStore, type RecordData, type Store } from "./monitorStore";
+import { toastXml, windowsNotification } from "./windowsNotifications";
 
 vi.mock("node:fs/promises", () => ({
   readFile: async () =>
@@ -284,6 +285,167 @@ it("suspends revoked grants without repeated Google traffic", async () => {
   await new MonitorService(memory(saved), async () => sheet, renew).tick();
   expect(renew).toHaveBeenCalledOnce();
 });
+it("sends only new differences, including changed values and recurrences after recovery", async () => {
+  vi.useFakeTimers();
+  const store = memory(seed());
+  const notify = vi.fn().mockResolvedValue("sent");
+  let published = { ...event };
+  let second = { ...event, uid: "second", title: "Closing", evidence: "Row 3" };
+  const read = async ({ service }: { service: string }) => ({
+    rows: service === "sheet" ? [event, second] : [{ ...second, location: "South" }, published],
+    skipped: 0,
+  });
+  const check = async () => {
+    vi.advanceTimersByTime(300000);
+    const service = new MonitorService(store, read, refresh, notify);
+    await Promise.all([service.tick(), service.tick()]);
+    return (await status(service)).state;
+  };
+  await check();
+  expect(notify).not.toHaveBeenCalled();
+  published = { ...event, location: "North", title: "New name" };
+  expect((await check())?.lastAlert).toMatchObject({ count: 2, delivery: "sent" });
+  await check();
+  second = { ...second, title: "Farewell" };
+  await check();
+  published.title = event.title;
+  await check();
+  expect(notify).toHaveBeenCalledTimes(1);
+  published.location = "East";
+  await check();
+  second.location = "West";
+  await check();
+  await check();
+  second.location = event.location;
+  published.location = event.location;
+  expect((await check())?.latest?.conflicts).toBe(0);
+  published.location = "East";
+  await check();
+  expect(notify.mock.calls.map(([count]) => count)).toEqual([2, 1, 1, 1]);
+  expect(store.load()[0]?.notified).toHaveLength(1);
+  expect(JSON.stringify(await status(new MonitorService(store)))).not.toContain("notified");
+});
+
+it("does not announce unknown events, incomplete reads or unstable reference data", async () => {
+  vi.useFakeTimers();
+  const store = memory(seed());
+  const notify = vi.fn().mockResolvedValue("sent");
+  const conflict = { rows: [{ ...event, location: "East" }], skipped: 0 };
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(sheet)
+    .mockResolvedValueOnce({ rows: [], skipped: 0 })
+    .mockResolvedValueOnce(sheet)
+    .mockResolvedValueOnce(sheet)
+    .mockResolvedValueOnce(conflict)
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce(sheet)
+    .mockResolvedValueOnce(conflict)
+    .mockResolvedValueOnce(conflict);
+  const service = new MonitorService(store, read, refresh, notify);
+  for (let i = 0; i < 3; i++) {
+    await service.tick();
+    vi.advanceTimersByTime(600000);
+  }
+  expect(store.load()[0]?.state.history.map((h) => h.kind)).toEqual([
+    "unstable",
+    "failed",
+    "initial",
+  ]);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("keeps checks independent of Windows and retries failed alerts on a fresh check", async () => {
+  vi.useFakeTimers();
+  const store = memory(seed());
+  const notify = vi
+    .fn()
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce("blocked")
+    .mockResolvedValueOnce("sent");
+  const read = async ({ service }: { service: string }) =>
+    service === "sheet" ? sheet : { rows: [{ ...event, location: "North" }], skipped: 0 };
+  for (const delivery of ["failed", "blocked", "sent", "sent"]) {
+    const service = new MonitorService(store, read, refresh, notify);
+    await service.tick();
+    expect((await status(service)).state).toMatchObject({
+      failures: 0,
+      paused: false,
+      lastAlert: { delivery, count: 1 },
+      latest: { conflicts: 1 },
+    });
+    vi.advanceTimersByTime(300000);
+  }
+  expect(notify).toHaveBeenCalledTimes(3);
+});
+
+it("keeps alert preferences local to the monitor and rate limits explicit tests", async () => {
+  vi.useFakeTimers();
+  const store = memory(seed());
+  const notify = vi.fn().mockResolvedValue("unconfirmed");
+  const read = vi.fn(async ({ service }: { service: string }) =>
+    service === "sheet" ? sheet : { rows: [{ ...event, location: "North" }], skipped: 0 },
+  );
+  const service = new MonitorService(store, read, refresh, notify);
+  for (const action of ["alerts-on", "alerts-off", "test-alert"])
+    await expect(service.handle({ key: randomUUID(), action })).rejects.toThrow();
+  await expect(
+    service.handle({ key, action: "test-alert", message: "other" }),
+  ).rejects.toThrow();
+  await service.handle({ key, action: "alerts-off" });
+  const restored = new MonitorService(store, read, refresh, notify);
+  await restored.tick();
+  expect(notify).not.toHaveBeenCalled();
+  expect(store.load()[0]?.state.latest?.conflicts).toBe(1);
+  expect(await restored.handle({ key, action: "test-alert" })).toMatchObject({
+    testDelivery: "unconfirmed",
+  });
+  await expect(restored.handle({ key, action: "test-alert" })).rejects.toThrow();
+  expect(read).toHaveBeenCalledTimes(3);
+  await restored.handle({ key, action: "alerts-on" });
+  for (let i = 0; i < 2; i++) {
+    vi.advanceTimersByTime(300000);
+    await restored.tick();
+  }
+  expect(notify.mock.calls.map(([count]) => count)).toEqual(["test", 1]);
+});
+
+it.each(["pause", "remove"])(
+  "does not undo %s when notification delivery finishes late",
+  async (action) => {
+    const store = memory(seed());
+    let release!: () => void;
+    const pending = new Promise<"sent">((resolve) => {
+      release = () => resolve("sent");
+    });
+    const notify = vi.fn((_count: number | "test", _signal: AbortSignal) => pending);
+    const service = new MonitorService(
+      store,
+      async ({ service }) =>
+        service === "sheet" ? sheet : { rows: [{ ...event, location: "West" }], skipped: 0 },
+      refresh,
+      notify,
+    );
+    const checking = service.tick();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+    expect(store.load()[0]?.state.latest?.conflicts).toBe(1);
+    await service.handle({ key, action });
+    expect(notify.mock.calls[0]?.[1].aborted).toBe(true);
+    release();
+    await checking;
+    if (action === "remove") expect(store.load()).toEqual([]);
+    else expect(store.load()[0]?.state.paused).toBe(true);
+  },
+);
+
+it("limits Windows content to counts and the local review address", async () => {
+  expect(toastXml(2)).toContain("2 new schedule differences");
+  expect(toastXml(1)).toContain('launch="http://127.0.0.1:5173/#investigate"');
+  expect(toastXml("test")).toContain("Notification test");
+  for (const count of [0, -1, 1.5, NaN, Infinity]) expect(() => toastXml(count)).toThrow();
+  expect(await windowsNotification(1, AbortSignal.abort())).toBe("failed");
+});
+
 it.runIf(process.platform === "win32")(
   "protects persisted settings and credentials for this Windows user",
   async () => {

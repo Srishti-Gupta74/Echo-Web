@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  type Delivery,
   intervals,
   type MonitorPlan,
   type MonitorView,
@@ -12,6 +13,12 @@ import { type Field, fieldNames } from "./schedule";
 import styles from "./Workspace.module.css";
 
 const storage = "echo.monitor.key";
+const deliveryText: Record<Delivery, string> = {
+  sent: "Recorded in Windows Notification Center.",
+  blocked: "Windows blocked the alert. Check notification settings for Windows PowerShell.",
+  unconfirmed: "Sent to Windows. Delivery could not be confirmed.",
+  failed: "Could not send the Windows notification.",
+};
 const when = (at: number) => new Date(at).toLocaleString();
 const counts = ({
   conflicts,
@@ -47,6 +54,14 @@ export function BackgroundMonitor({
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState("");
   const [prepared, setPrepared] = useState(false);
+  const [test, setTest] = useState<Delivery>();
+  const [savingAlerts, setSavingAlerts] = useState<boolean>();
+  const [cooldown, setCooldown] = useState(false);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown(false), 15000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
   const pending = useRef<{ controller: AbortController; action: string } | null>(null);
   const refresh = useCallback(async (action = "status", plan?: MonitorPlan) => {
     if (pending.current) {
@@ -56,6 +71,12 @@ export function BackgroundMonitor({
     const controller = new AbortController();
     pending.current = { controller, action };
     if (action !== "status") setBusy(true);
+    if (action === "alerts-on" || action === "alerts-off")
+      setSavingAlerts(action === "alerts-on");
+    if (action === "test-alert") {
+      setTest(undefined);
+      setCooldown(true);
+    }
     try {
       let key = existing();
       if (!key) {
@@ -77,6 +98,8 @@ export function BackgroundMonitor({
       } else {
         const next = monitorView.parse(response);
         setView(next);
+        if (action === "test-alert") setTest(next.testDelivery);
+        if (!next.state) setTest(undefined);
         if (next.connected || (next.state && !next.state.reconnect)) setUrl("");
         if (action === "remove" && next.enabled) {
           localStorage.removeItem(storage);
@@ -99,12 +122,21 @@ export function BackgroundMonitor({
     } finally {
       if (pending.current?.controller === controller) {
         pending.current = null;
+        setSavingAlerts(undefined);
         setBusy(false);
       }
     }
   }, []);
   const { running, connected, state } = view ?? {};
-  const { latest, history = [], paused, reconnect, plan } = state ?? {};
+  const {
+    latest,
+    history = [],
+    paused,
+    reconnect,
+    plan,
+    alerts = true,
+    lastAlert,
+  } = state ?? {};
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => void refresh(), running || url ? 2000 : 15000);
@@ -257,6 +289,39 @@ export function BackgroundMonitor({
             <p>Sheet {plan.sheet}</p>
             <p>Calendar {plan.calendar}</p>
           </details>
+          <div className={css.actions}>
+            <label>
+              <input
+                type="checkbox"
+                checked={savingAlerts ?? alerts}
+                disabled={busy || running}
+                onChange={(e) => void refresh(e.target.checked ? "alerts-on" : "alerts-off")}
+              />{" "}
+              Windows notifications
+            </label>
+            <button
+              type="button"
+              className={css.quiet}
+              disabled={busy || cooldown}
+              onClick={() => void refresh("test-alert")}
+            >
+              Send test notification
+            </button>
+          </div>
+          <p>
+            {savingAlerts !== undefined
+              ? "Saving notification preference…"
+              : alerts
+                ? "New or changed conflicts trigger a local alert, even with Chrome closed."
+                : "Automatic alerts are off."}{" "}
+            Windows PowerShell shows only a count and a link to Echo.
+          </p>
+          {lastAlert && (
+            <p role="status">
+              Last alert · {when(lastAlert.at)} · {deliveryText[lastAlert.delivery]}
+            </p>
+          )}
+          {test && <p role="status">Notification test · {deliveryText[test]}</p>}
           {!paused && !reconnect && (
             <p>{running ? "Reading both sources…" : "Next check " + when(state.next)}</p>
           )}

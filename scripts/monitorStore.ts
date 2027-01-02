@@ -18,6 +18,7 @@ const record = z.strictObject({
   state: monitorState,
   refresh: z.string().min(1),
   signature: z.string().optional(),
+  notified: z.array(id).max(500).optional(),
 });
 export type RecordData = z.infer<typeof record>;
 export type Store = {
