@@ -1,8 +1,12 @@
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { sites } from "../apps/publication.ts";
 import { callback, google } from "./google.ts";
+import { MonitorService } from "./monitor.ts";
+import { monitorStore } from "./monitorStore.ts";
 import { readPublic } from "./publicSource.ts";
 
+let monitors: MonitorService | undefined;
 const host = "127.0.0.1:5176";
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -37,7 +41,7 @@ const server = createServer(async (req, res) => {
   if (
     req.method !== "POST" ||
     req.headers["content-type"] !== "application/json" ||
-    (req.url !== "/read" && req.url !== "/google")
+    (req.url !== "/read" && req.url !== "/google" && req.url !== "/monitor")
   ) {
     res.writeHead(400).end();
     return;
@@ -54,9 +58,13 @@ const server = createServer(async (req, res) => {
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     const result =
-      req.url === "/google"
-        ? await google(body, stop.signal)
-        : await readPublic(body, stop.signal);
+      req.url === "/monitor"
+        ? monitors
+          ? await monitors.handle(body)
+          : { enabled: false, connected: false, running: false }
+        : req.url === "/google"
+          ? await google(body, stop.signal)
+          : await readPublic(body, stop.signal);
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
   } catch {
     res.writeHead(422).end();
@@ -64,4 +72,23 @@ const server = createServer(async (req, res) => {
 });
 server.requestTimeout = 15000;
 server.maxConnections = 12;
-server.listen(5176, "127.0.0.1");
+server.listen(5176, "127.0.0.1", () => {
+  if (
+    process.platform !== "win32" ||
+    !process.env.LOCALAPPDATA ||
+    !process.env.ECHO_GOOGLE_CLIENT
+  )
+    return;
+  try {
+    const service = new MonitorService(
+      monitorStore(join(process.env.LOCALAPPDATA, "Echo", "monitors")),
+    );
+    monitors = service;
+    const tick = () =>
+      void service.tick().catch(() => console.error("Background check unavailable."));
+    tick();
+    setInterval(tick, 10000).unref();
+  } catch {
+    console.error("Could not open local monitoring storage.");
+  }
+});

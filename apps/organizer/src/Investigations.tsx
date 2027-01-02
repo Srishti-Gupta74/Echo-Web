@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Approval } from "../../publication";
+import { type Approval, sites } from "../../publication";
 import { investigateSources, modelDecider, type Plan, type Report, type Source } from "./agent";
+import { BackgroundMonitor } from "./BackgroundMonitor";
 import { CorrectionReceipt, type Receipt } from "./CalendarCorrection";
 import { initial, names, type Spec, source } from "./connections";
 import { Findings } from "./Findings";
@@ -275,6 +276,19 @@ export default function Investigations({
         before reading them.
       </p>
 
+      {location.origin === sites.organizer && (
+        <BackgroundMonitor
+          disabled={busy || watching}
+          review={(plan) => {
+            clear();
+            setItems([
+              { ...initial("sheet"), value: plan.sheet, range: plan.range },
+              { ...initial("google"), value: plan.calendar },
+            ]);
+            setGoal("Compare " + plan.fields.join(", ") + ".");
+          }}
+        />
+      )}
       <fieldset disabled={busy || watching}>
         <div className={css.block}>
           {items.map((spec, i) => (

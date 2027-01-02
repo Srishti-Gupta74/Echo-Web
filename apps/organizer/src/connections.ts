@@ -37,7 +37,12 @@ const document = z.strictObject({
     })
     .optional(),
 });
-async function connect(path: string, body: object, signal: AbortSignal, timeout = 15000) {
+export async function connect(
+  path: string,
+  body: object,
+  signal: AbortSignal,
+  timeout = 15000,
+) {
   const res = await fetch("http://127.0.0.1:5176/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

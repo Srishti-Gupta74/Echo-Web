@@ -18,12 +18,24 @@ const client = z.object({
 });
 const pending = new Map<
   string,
-  { verifier: string; slot: string; edit: boolean; expires: number; used?: boolean }
+  {
+    verifier: string;
+    slot: string;
+    edit: boolean;
+    offline: boolean;
+    expires: number;
+    used?: boolean;
+  }
 >();
+const staged = new Map<string, { refresh: string; expires: number }>();
+const monitorScopes = Object.values(scopes).map(
+  (name) => "https://www.googleapis.com/auth/" + name,
+);
+export class AccessExpired extends Error {}
 const grants = new Map<string, { token: string; expires: number }>();
 const slotOf = (id: string, kind: Service) => id + "/" + kind;
 function cleanup() {
-  for (const map of [pending, grants])
+  for (const map of [pending, grants, staged])
     for (const [key, value] of map) if (Date.now() >= value.expires) map.delete(key);
 }
 setInterval(cleanup, 60000).unref();
@@ -56,6 +68,7 @@ export async function callback(url: URL) {
   const grant = z
     .object({
       access_token: z.string().min(1),
+      refresh_token: z.string().min(1).optional(),
       expires_in: z.number().positive(),
       scope: z.string().optional(),
     })
@@ -66,6 +79,17 @@ export async function callback(url: URL) {
     (auth.edit && !grant.scope?.split(" ").includes(editScope))
   )
     return false;
+  if (auth.offline) {
+    const permissions = grant.scope?.split(" ") ?? [];
+    if (
+      !grant.refresh_token ||
+      !monitorScopes.every((scope) => permissions.includes(scope)) ||
+      permissions.some((scope) => !monitorScopes.includes(scope))
+    )
+      return false;
+    staged.set(auth.slot, { refresh: grant.refresh_token, expires: Date.now() + 600000 });
+    return true;
+  }
   grants.set(auth.slot, {
     token: grant.access_token,
     expires: Math.min(
@@ -85,7 +109,7 @@ const item = z.object({
   location: z.string().optional(),
   status: z.string(),
 });
-export function googleEvents(data: unknown) {
+export function googleEvents(data: unknown, allowEmpty = false) {
   const page = z
     .object({ items: z.array(z.unknown()).max(1500), nextPageToken: z.never().optional() })
     .parse(data);
@@ -107,7 +131,7 @@ export function googleEvents(data: unknown) {
       return [];
     }
   });
-  if (!rows.length) throw Error();
+  if (!rows.length && !allowEmpty) throw Error();
   return { rows, skipped: page.items.length - rows.length };
 }
 const request = z.strictObject({
@@ -123,9 +147,10 @@ const request = z.strictObject({
 
 function forget(slot: string) {
   grants.delete(slot);
+  staged.delete(slot);
   for (const [state, auth] of pending) if (auth.slot === slot) pending.delete(state);
 }
-async function authorize(slot: string, scope: string, expires: number) {
+async function authorize(slot: string, scope: string, expires: number, offline = false) {
   if (pending.size >= 16) throw Error();
   const { client_id } = await config();
   const verifier = randomBytes(32).toString("base64url");
@@ -135,12 +160,58 @@ async function authorize(slot: string, scope: string, expires: number) {
     state,
     redirect_uri: redirect,
     response_type: "code",
+    ...(offline ? { access_type: "offline", prompt: "consent" } : {}),
     scope,
     code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
-  pending.set(state, { slot, verifier, expires, edit: scope === editScope });
+  pending.set(state, { slot, verifier, expires, offline, edit: scope === editScope });
   return { url: "https://accounts.google.com/o/oauth2/v2/auth?" + params };
+}
+export async function monitorLogin(owner: string) {
+  const slot = "monitor/" + owner;
+  forget(slot);
+  return authorize(slot, monitorScopes.join(" "), Date.now() + 600000, true);
+}
+export function monitorGrant(owner: string, consume = false) {
+  cleanup();
+  const slot = "monitor/" + owner;
+  const refresh = staged.get(slot)?.refresh;
+  if (consume) forget(slot);
+  return refresh;
+}
+export async function refreshMonitor(refresh: string, signal: AbortSignal) {
+  const body = new URLSearchParams({
+    ...(await config()),
+    grant_type: "refresh_token",
+    refresh_token: refresh,
+  });
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    body,
+    redirect: "error",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+  });
+  const result: unknown = await response.json();
+  if (!response.ok) {
+    if (z.object({ error: z.literal("invalid_grant") }).safeParse(result).success)
+      throw new AccessExpired();
+    throw Error();
+  }
+  const grant = z
+    .object({
+      access_token: z.string().min(1),
+      refresh_token: z.string().min(1).optional(),
+      scope: z.string().optional(),
+    })
+    .parse(result);
+  if (
+    grant.scope &&
+    (!monitorScopes.every((scope) => grant.scope?.split(" ").includes(scope)) ||
+      grant.scope.split(" ").some((scope) => !monitorScopes.includes(scope)))
+  )
+    throw new AccessExpired();
+  return { token: grant.access_token, refresh: grant.refresh_token ?? refresh };
 }
 export async function google(input: unknown, signal: AbortSignal) {
   cleanup();
@@ -180,7 +251,22 @@ export async function google(input: unknown, signal: AbortSignal) {
 async function read({ session, service, id, range }: SourceRead, signal: AbortSignal) {
   const slot = slotOf(session, service);
   const grant = grants.get(slot);
-  if (!grant || !id || id === "." || id === "..") throw Error();
+  if (!grant) throw Error();
+  return readGoogle({ service, id, range }, signal, grant.token, {
+    valid: () => grants.get(slot) === grant && grant.expires > Date.now(),
+    expire: () => {
+      if (grants.get(slot) === grant) grants.delete(slot);
+    },
+  });
+}
+
+export async function readGoogle(
+  { service, id, range }: Omit<SourceRead, "session">,
+  signal: AbortSignal,
+  token: string,
+  tab?: { valid: () => boolean; expire: () => void },
+) {
+  if (!id || id === "." || id === "..") throw Error();
   const resource = encodeURIComponent(id);
   let url: URL;
   if (service === "sheet") {
@@ -204,8 +290,9 @@ async function read({ session, service, id, range }: SourceRead, signal: AbortSi
       maxResults: "250",
       timeMin: new Date().toISOString(),
       timeMax: new Date(Date.now() + 90 * 86400000).toISOString(),
-      fields:
-        "nextPageToken,accessRole,items(summary,iCalUID,start,end,endTimeUnspecified,status,location,id,etag,eventType,organizer(self),attendees(responseStatus),attendeesOmitted,recurringEventId,recurrence,locked)",
+      fields: tab
+        ? "nextPageToken,accessRole,items(summary,iCalUID,start,end,endTimeUnspecified,status,location,id,etag,eventType,organizer(self),attendees(responseStatus),attendeesOmitted,recurringEventId,recurrence,locked)"
+        : "nextPageToken,items(summary,iCalUID,start,end,status,location)",
     }).toString();
   }
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
@@ -215,15 +302,18 @@ async function read({ session, service, id, range }: SourceRead, signal: AbortSi
   const seen = new Set<string>();
   for (let page = 0; page < 6; page++) {
     deadline.throwIfAborted();
-    if (grants.get(slot) !== grant || Date.now() >= grant.expires) throw Error();
+    if (tab && !tab.valid()) throw Error();
     const res = await fetch(new URL(url), {
-      headers: { Authorization: "Bearer " + grant.token },
+      headers: { Authorization: "Bearer " + token },
       redirect: "error",
       signal: deadline,
     });
     if (!res.ok || !res.body) {
-      if (res.status === 401 && grants.get(slot) === grant) grants.delete(slot);
       await res.body?.cancel();
+      if (res.status === 401) {
+        if (!tab) throw new AccessExpired();
+        tab.expire();
+      }
       throw Error();
     }
     const reader = res.body.getReader();
@@ -240,7 +330,7 @@ async function read({ session, service, id, range }: SourceRead, signal: AbortSi
       await reader.cancel();
     }
     deadline.throwIfAborted();
-    if (grants.get(slot) !== grant || grant.expires <= Date.now()) throw Error();
+    if (tab && !tab.valid()) throw Error();
     const data: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (service === "sheet") {
       const row = Number(range?.match(/([0-9]+):[A-Z]+[0-9]*$/)?.[1] ?? "1");
@@ -260,7 +350,8 @@ async function read({ session, service, id, range }: SourceRead, signal: AbortSi
       .parse(data);
     owner &&= next.accessRole === "owner";
     items.push(...next.items);
-    if (!next.nextPageToken) return { ...googleEvents({ items }), items: owner ? items : [] };
+    if (!next.nextPageToken)
+      return { ...googleEvents({ items }, !tab), items: tab && owner ? items : [] };
     if (seen.has(next.nextPageToken)) throw Error();
     seen.add(next.nextPageToken);
     url.searchParams.set("pageToken", next.nextPageToken);

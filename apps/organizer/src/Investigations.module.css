@@ -26,6 +26,7 @@
   border: none;
 }
 .block {
+  overflow-wrap: anywhere;
   margin: 1.35rem 0;
   padding: 1rem 1.35rem;
   background: white;
