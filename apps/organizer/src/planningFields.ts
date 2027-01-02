@@ -1,12 +1,17 @@
 import { z } from "zod";
 import { fieldNames } from "./schedule";
 
-const choices = [...fieldNames, "all"] as const;
-export const fieldSchema = {
+export const individualSchema = {
   type: "array",
-  items: { type: "string", enum: choices },
+  items: { type: "string", enum: fieldNames },
   minItems: 1,
   maxItems: fieldNames.length,
+};
+export const fieldSchema = {
+  anyOf: [
+    individualSchema,
+    { type: "array", items: { type: "string", enum: ["all"] }, minItems: 1, maxItems: 1 },
+  ],
 };
 export const fieldSet = z
   .array(z.enum(fieldNames))
@@ -20,11 +25,11 @@ export const requestedFields = z
   );
 
 export const fieldInstructions =
-  "Identify exactly which event attributes the user wants compared. Include every requested attribute and omit exclusions. Ignore the choice or number of sources, how many events, and whether to draft edits. title = name of an event or session. start = start date/time. end = finish date/time. Dates, schedule times, when, timing and hours mean both start and end unless a specific boundary is requested. location = where, venue, room, address, building or meeting point. status = cancellation or confirmation. Use [all] only for full audits. Never include status for a list of event details unless the user actually asked about status, cancellation or confirmation. All events does not mean all fields.";
+  "Identify the minimum set of event attributes that answers every part of the question. Ignore the number of events and sources. title identifies what an event is called. start and end are its opening and closing date/time. Dates, hours and times span both unless one boundary is specified. location identifies where to attend. status answers whether the event will take place, including confirmation, uncertainty or cancellation. Distinguish whether from when. A full audit covers every attribute including status. If the user excludes attributes from a general comparison, list every remaining attribute individually. Use [all] alone only for unrestricted audits.";
 
 const concepts = ["time", ...fieldNames, "everything"] as const;
 type Concept = (typeof concepts)[number];
-export const conceptSchema = { ...fieldSchema, items: { type: "string", enum: concepts } };
+export const conceptSchema = { ...individualSchema, items: { type: "string", enum: concepts } };
 export const interpretedFields = z
   .array(z.enum(concepts))
   .min(1)
@@ -145,7 +150,6 @@ export const fieldPrompt = [
   ...examples.map(([goal, fields]) => goal + " -> " + JSON.stringify({ fields })),
 ].join("\n");
 
-export const individualSchema = { ...fieldSchema, items: { type: "string", enum: fieldNames } };
 export const repairPrompt = `A proposal mixed full and partial coverage. Resolve the user's scope. List individual event fields to INCLUDE. For "except" or "skip" remove those fields from the set: title, start, end, location, status.
 Use title for name, start and end for time, location for venue, status for cancellation.
 All but session name -> {"fields":["start","end","location","status"]}

@@ -209,6 +209,43 @@ export async function choose(
   });
 }
 
+const judgment = z.enum(["yes", "no", "unknown"]);
+const attributes = z.record(z.enum(fieldNames), judgment);
+
+export async function interpretFields(provider: Provider, goal: string, signal: AbortSignal) {
+  if (!onDevice(provider)) throw new CheckError("Field checks require a local model.");
+  const options = {
+    messages: [
+      {
+        role: "system",
+        content:
+          "Classify which attributes need comparison. For each attribute answer yes only if requested by the user's meaning, no if irrelevant or excluded, unknown if genuinely unclear. Ignore the choice of publication. A broad audit selects every attribute except those excluded. Definitions: title asks what the event is named. start asks when it begins. end asks when it finishes. A time range asks both. location asks where participants should go. status asks whether the event will occur.",
+      },
+      { role: "user", content: goal },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "attributes",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: Object.fromEntries(
+            fieldNames.map((name) => [name, { type: "string", enum: judgment.options }]),
+          ),
+          required: fieldNames,
+          additionalProperties: false,
+        },
+      },
+    },
+  };
+  return request(provider, options, signal, (input) => {
+    const answers = attributes.parse(input);
+    if (fieldNames.some((name) => answers[name] === "unknown")) return;
+    return fieldNames.filter((name) => answers[name] === "yes");
+  });
+}
+
 export async function chooseFields(
   provider: Provider,
   goal: string,

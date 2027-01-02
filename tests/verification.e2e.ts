@@ -1,5 +1,39 @@
 import { expect, test } from "@playwright/test";
 
+test("stopping a pending investigation does not submit another plan", async ({ page }) => {
+  let requests = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("http://127.0.0.1:8192/v1/chat/completions", async (route) => {
+    requests++;
+    await pending;
+    const action = { tool: "investigate", target: "Website 1", fields: ["title"] };
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { choices: [{ message: { content: JSON.stringify(action) } }] },
+    });
+  });
+  await page.goto("/#investigate");
+  await page.getByLabel("Public HTTPS URL").fill("https://events.example/schedule");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Model settings");
+  await click("Use second local model");
+  await page.getByLabel("Investigation goal").fill("Compare titles");
+  try {
+    await click("Investigate →");
+    await expect.poll(() => requests).toBe(1);
+    await click("Stop");
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("alert")).toHaveText("Investigation stopped.");
+  await expect(page.getByRole("button", { name: "Investigate →" })).toBeEnabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
 test("compares local plans before consent and keeps the verifier away from evidence", async ({
   page,
 }) => {

@@ -395,7 +395,13 @@ export default function Investigations({
           />
         </label>
         {busy ? (
-          <button type="button" onClick={stop}>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.preventDefault();
+              stop();
+            }}
+          >
             Stop
           </button>
         ) : (

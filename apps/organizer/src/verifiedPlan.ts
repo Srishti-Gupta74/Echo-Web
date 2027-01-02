@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { type Action, type Clarification, choose, chooseFields, type Tools } from "./planner";
+import {
+  type Action,
+  type Clarification,
+  choose,
+  chooseFields,
+  interpretFields,
+  type Tools,
+} from "./planner";
 import { withGlossary } from "./planningFields";
 import { type Provider, pairedPlanner, secondDeviceModel } from "./provider";
 import { type Field, fieldNames } from "./schedule";
@@ -44,25 +51,6 @@ export type PlanReporter = (
   alternative?: readonly Field[],
   otherSource?: string,
 ) => void;
-
-async function compareFields(goal: string, a: Field[], b: Field[], signal: AbortSignal) {
-  const [left, right] = [a.join(", "), b.join(", ")].sort();
-  const tools: Tools = new Map([
-    ["A", "First set"],
-    ["B", "Second set"],
-    ["clarify", "Neither or uncertain"],
-  ]);
-  const context = [
-    "Which set of attributes exactly answers the user's question? Ignore the publication. Interpret the meaning, including implicit constraints and exclusions.",
-    "title is the event name, location is the place, status is confirmation or cancellation. start and end are distinct boundaries. Check both only for a whole interval or a general time check.",
-    "Reject any set with extra or missing fields. Choose A, B or clarify when neither is exact or the intent is uncertain.",
-    "A = " + left,
-    "B = " + right,
-  ].join("\n");
-  const choice = await choose(pairedPlanner, goal, "", [], tools, signal, undefined, context);
-  signal.throwIfAborted();
-  return choice.tool === "A" ? left : choice.tool === "B" ? right : undefined;
-}
 
 export async function verifiedPlan(
   goal: string,
@@ -124,19 +112,29 @@ export async function verifiedPlan(
   if (review.tool !== "investigate" || !review.fields || !review.target) return ask("scope");
   const sourcesDiffer = first.target !== review.target;
   const expected = evidence.fields.join();
+  const fieldsAgree = first.fields.join() === review.fields.join();
+  const extendsHints =
+    evidence.explicit &&
+    first.fields.length > evidence.fields.length &&
+    evidence.fields.every((field) => first.fields?.includes(field));
   if (
     !sourcesDiffer &&
     first.target === evidence.target &&
-    first.fields.join() !== review.fields.join() &&
-    first.fields.join() !== expected &&
+    (fieldsAgree ? extendsHints : !evidence.explicit || first.fields.join() !== expected) &&
     !evidence.excluded.length
   ) {
-    report?.("Comparing field choices against the original request");
-    const selected = await compareFields(goal, first.fields, review.fields, signal);
-    if (!selected) return ask("fields");
-    const primary = selected === first.fields.join(", ");
+    report?.("Rechecking field intent without either proposal");
+    const selected = await interpretFields(pairedPlanner, goal, signal);
+    signal.throwIfAborted();
+    const primary = selected?.join() === first.fields.join();
+    if (!selected || (!primary && selected.join() !== review.fields.join()))
+      return ask("fields");
+    if (fieldsAgree) {
+      report?.("Field review confirmed the additional attributes");
+      return first;
+    }
     const other = primary ? review.fields : first.fields;
-    report?.("Models differed · field review selected " + selected, other);
+    report?.("Models differed · field review selected " + selected.join(", "), other);
     return primary ? first : review;
   }
   if (

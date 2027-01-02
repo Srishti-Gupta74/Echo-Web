@@ -8,7 +8,7 @@ const room = plan("Calendar 1", ["location"]);
 const goal = "Check rooms on the calendar. Skip the website.";
 const ask = { tool: "clarify" };
 
-function simulate(first: unknown, second: unknown, counts = [4, 2], selection = "clarify") {
+function simulate(first: unknown, second: unknown, counts = [4, 2], selection: unknown = ask) {
   let planned = false;
   const send = vi.fn(async (url: string, init?: RequestInit) => {
     const index = url.startsWith(pairedPlanner.base) ? 0 : 1;
@@ -20,7 +20,7 @@ function simulate(first: unknown, second: unknown, counts = [4, 2], selection = 
     if (!init?.body) throw Error();
     if (index === 0 && planned)
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ tool: selection }) } }],
+        choices: [{ message: { content: JSON.stringify(selection) } }],
       });
     if (index === 0) planned = true;
     if (JSON.parse(String(init.body)).response_format.json_schema.name === "fields")
@@ -71,6 +71,19 @@ it("uses the original goal and publication hints without disclosing the planner 
   expect(JSON.stringify(review)).not.toContain("Prior evidence sentinel");
   for (const [, init] of calls)
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+});
+it("separates the full audit selector from explicit attributes during generation", async () => {
+  const send = simulate(room, room);
+  await decide();
+  for (const [, init] of send.mock.calls.filter(([url]) => url.endsWith("/chat/completions"))) {
+    const schema = JSON.parse(String(init?.body)).response_format.json_schema.schema;
+    const [individual, full] = schema.anyOf[0].properties.fields.anyOf;
+    expect(individual.items.enum).not.toContain("all");
+    expect(full.items.enum).toEqual(["all"]);
+    expect(full.maxItems).toBe(1);
+  }
+  simulate(plan("Calendar 1", ["all", "status"]), room);
+  await expect(decide()).rejects.toThrow("invalid tool");
 });
 it("does not replace a supported planner decision with a broader second opinion", async () => {
   simulate(room, plan("all", ["location"]));
@@ -131,24 +144,60 @@ it("resolves competing field sets in a fresh context without plan attribution", 
   const question = "Check when the event concludes on the calendar.";
   const end = plan("Calendar 1", ["end"]);
   const time = plan("Calendar 1", ["start", "end"]);
-  const send = simulate(end, time, [4, 2], "A");
+  const answers = { title: "no", start: "no", end: "yes", location: "no", status: "no" };
+  const send = simulate(end, time, [4, 2], answers);
   await expect(decide(question)).resolves.toEqual(end);
   const last = send.mock.calls.at(-1);
   expect(last?.[0]).toContain("8193/");
   const body = JSON.parse(String(last?.[1]?.body));
-  expect(body.messages[0].content).toContain("A = end\nB = start, end");
-  expect(body.messages[1].content).toEqual(question + " ->");
+  expect(body.messages[0].content).not.toMatch(/A =|B =|Calendar 1/);
+  expect(body.messages[1].content).toEqual(question);
+  expect(body.response_format.json_schema.name).toBe("attributes");
   expect(body.messages[0].content).not.toMatch(/planner|verifier|model/i);
-  simulate(end, time, [4, 2], "B");
+  simulate(end, time, [4, 2], { ...answers, start: "yes" });
   await expect(decide(question)).resolves.toEqual(time);
-  simulate(end, time);
+  for (const start of ["unknown", "no"]) {
+    simulate(end, time, [4, 2], { ...answers, start, title: "yes" });
+    await expect(decide(question)).resolves.toEqual({ ...ask, clarification: "fields" });
+  }
+  simulate(end, time, [4, 2], { ...answers, start: "unknown" });
   await expect(decide(question)).resolves.toEqual({ ...ask, clarification: "fields" });
+  for (const invalid of [
+    { end: "yes" },
+    { ...answers, uid: "yes" },
+    { ...answers, location: "maybe" },
+  ]) {
+    simulate(end, time, [4, 2], invalid);
+    await expect(decide(question)).rejects.toThrow("invalid tool");
+  }
 });
 
 it("never uses semantic preference to overturn a recognized exclusion", async () => {
-  const send = simulate(plan("Calendar 1", ["location", "title"]), room, [4, 2], "A");
+  const send = simulate(plan("Calendar 1", ["location", "title"]), room);
   await expect(decide("Verify rooms on the calendar but omit titles")).resolves.toEqual(room);
   expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("requires independent support for extra attributes beyond partial glossary hints", async () => {
+  const proposal = plan("Calendar 1", ["title", "status"]);
+  const answer = { title: "yes", start: "no", end: "no", location: "no", status: "yes" };
+  const request = "Verify titles and whether each class will proceed on the calendar";
+  const send = simulate(proposal, proposal, [4, 2], answer);
+  await expect(decide(request)).resolves.toEqual(proposal);
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).messages[1].content).toBe(
+    request,
+  );
+  simulate(proposal, proposal, [4, 2], { ...answer, status: "unknown" });
+  await expect(decide(request)).resolves.toEqual({ ...ask, clarification: "fields" });
+});
+
+it("does not use missing vocabulary to resolve a disagreement as a full audit", async () => {
+  const proposal = plan("Calendar 1", ["status"]);
+  const answer = { title: "no", start: "no", end: "no", location: "no", status: "yes" };
+  simulate(plan("Calendar 1", ["all"]), proposal, [4, 2], answer);
+  await expect(decide("Are the events in the calendar still happening?")).resolves.toEqual(
+    proposal,
+  );
 });
 
 it("accepts corroborated interpretations of partial hints without expanding on a split vote", async () => {
